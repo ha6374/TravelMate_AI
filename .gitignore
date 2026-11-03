@@ -1,0 +1,24 @@
+# Python & Virtualenv
+venv/
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.db
+*.sqlite3
+travelmate.db
+.pytest_cache/
+
+# Node & Frontend
+node_modules/
+dist/
+dist-ssr/
+*.local
+.env
+!*.example
+
+# OS & Editors
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
