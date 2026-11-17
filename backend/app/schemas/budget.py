@@ -1,4 +1,4 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 from typing import Optional, List, Dict, Any
 from datetime import datetime
 
@@ -21,6 +21,7 @@ class ExpenseUpdate(BaseModel):
     date: Optional[str] = None
     payment_method: Optional[str] = None
     notes: Optional[str] = None
+    receipt_url: Optional[str] = None
 
 class ExpenseResponse(BaseModel):
     id: int
@@ -35,9 +36,7 @@ class ExpenseResponse(BaseModel):
     notes: Optional[str] = None
     receipt_url: Optional[str] = None
     created_at: datetime
-
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 class BudgetCategoryBreakdown(BaseModel):
     category: str

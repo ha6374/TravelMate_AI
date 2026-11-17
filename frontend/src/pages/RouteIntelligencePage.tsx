@@ -138,7 +138,7 @@ export const RouteIntelligencePage: React.FC = () => {
           <div className="p-4 rounded-2xl bg-white dark:bg-navy-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-1">
             <span className="text-[11px] font-bold text-slate-500 uppercase">Fastest Option</span>
             <p className="text-xl font-extrabold text-blue-600 dark:text-blue-400">
-              {routeData.fastest_option.split(' ')[0]}
+              {routeData.fastest_option ? routeData.fastest_option.split(' ')[0] : 'Flight'}
             </p>
             <span className="text-[10px] text-slate-400">Shortest door-to-door transit</span>
           </div>
@@ -146,7 +146,7 @@ export const RouteIntelligencePage: React.FC = () => {
           <div className="p-4 rounded-2xl bg-white dark:bg-navy-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-1">
             <span className="text-[11px] font-bold text-slate-500 uppercase">Most Economical</span>
             <p className="text-xl font-extrabold text-emerald-600 dark:text-emerald-400">
-              {routeData.cheapest_option.split(' ')[0]}
+              {routeData.cheapest_option ? routeData.cheapest_option.split(' ')[0] : 'Train'}
             </p>
             <span className="text-[10px] text-slate-400">Lowest estimated fare</span>
           </div>
@@ -211,6 +211,11 @@ export const RouteIntelligencePage: React.FC = () => {
                       <h4 className="font-bold text-sm text-navy-900 dark:text-white">
                         {opt.provider}
                       </h4>
+                      {opt.route_name && (
+                        <span className="text-xs text-indigo-600 dark:text-indigo-400 font-semibold block">
+                          {opt.route_name}
+                        </span>
+                      )}
                     </div>
                   </div>
 

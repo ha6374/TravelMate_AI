@@ -4,6 +4,8 @@ export interface User {
   full_name: string;
   phone?: string;
   role: string;
+  is_verified?: boolean;
+  is_phone_verified?: boolean;
   avatar_url?: string;
   preference?: UserPreference;
 }

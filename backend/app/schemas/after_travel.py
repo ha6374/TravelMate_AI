@@ -1,4 +1,4 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 from typing import Optional, List, Dict, Any
 from datetime import datetime
 
@@ -20,9 +20,7 @@ class PhotoJournalResponse(BaseModel):
     date_taken: Optional[str] = None
     tags: List[str] = []
     created_at: datetime
-
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 class ReviewCreate(BaseModel):
     destination_id: Optional[int] = None
@@ -40,9 +38,7 @@ class ReviewResponse(BaseModel):
     comment: Optional[str] = None
     photos: List[str] = []
     created_at: datetime
-
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 class VisitedPlaceSummary(BaseModel):
     name: str

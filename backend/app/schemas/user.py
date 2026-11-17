@@ -1,4 +1,4 @@
-from pydantic import BaseModel, EmailStr
+from pydantic import BaseModel, EmailStr, ConfigDict, Field
 from typing import Optional, Dict, Any
 from datetime import datetime
 
@@ -18,20 +18,23 @@ class UserPreferenceUpdate(UserPreferenceBase):
 class UserPreferenceResponse(UserPreferenceBase):
     id: int
     user_id: int
-
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 class UserCreate(BaseModel):
+    full_name: str = Field(..., min_length=2, max_length=100)
     email: EmailStr
-    password: str
-    full_name: str
-    phone: Optional[str] = None
+    phone: str = Field(..., description="Indian mobile number")
+    password: str = Field(..., min_length=8)
+    confirm_password: Optional[str] = None
+    accept_terms: Optional[bool] = True
     role: Optional[str] = "traveler"
 
 class UserLogin(BaseModel):
-    email: EmailStr
+    # Identifier can be either an Email or an Indian Mobile Number
+    identifier: Optional[str] = None
+    email: Optional[EmailStr] = None  # Backward compatibility
     password: str
+    remember_me: Optional[bool] = False
 
 class UserUpdate(BaseModel):
     full_name: Optional[str] = None
@@ -45,14 +48,47 @@ class UserResponse(BaseModel):
     phone: Optional[str] = None
     role: str
     is_active: bool
+    is_verified: bool
+    is_phone_verified: bool
     avatar_url: Optional[str] = None
     created_at: datetime
     preference: Optional[UserPreferenceResponse] = None
-
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 class Token(BaseModel):
     access_token: str
+    refresh_token: Optional[str] = None
     token_type: str = "bearer"
     user: UserResponse
+
+class ForgotPasswordEmailRequest(BaseModel):
+    email: EmailStr
+
+class ForgotPasswordMobileRequest(BaseModel):
+    phone: str
+
+class VerifyOTPRequest(BaseModel):
+    phone: str
+    otp: str = Field(..., min_length=6, max_length=6)
+
+class ResetPasswordEmailRequest(BaseModel):
+    token: str
+    new_password: str = Field(..., min_length=8)
+    confirm_password: str = Field(..., min_length=8)
+
+class ResetPasswordMobileRequest(BaseModel):
+    phone: str
+    reset_token: str
+    new_password: str = Field(..., min_length=8)
+    confirm_password: str = Field(..., min_length=8)
+
+class ResendVerificationRequest(BaseModel):
+    email: EmailStr
+
+class AuthMessageResponse(BaseModel):
+    message: str
+    success: bool = True
+    requires_verification: Optional[bool] = False
+    cooldown_seconds: Optional[int] = None
+    reset_token: Optional[str] = None
+    dev_info: Optional[Dict[str, Any]] = None

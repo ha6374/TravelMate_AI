@@ -1,4 +1,4 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 from typing import Optional, List, Dict, Any
 from datetime import datetime
 
@@ -32,9 +32,7 @@ class ActivityUpdate(BaseModel):
 class ActivityResponse(ActivityBase):
     id: int
     trip_day_id: int
-
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 class TripDayBase(BaseModel):
     day_number: int
@@ -46,9 +44,7 @@ class TripDayResponse(TripDayBase):
     id: int
     trip_id: int
     activities: List[ActivityResponse] = []
-
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 class TripPlanGenerateRequest(BaseModel):
     destination: str
@@ -64,7 +60,8 @@ class TripPlanGenerateRequest(BaseModel):
     notes: Optional[str] = None
 
 class TripModifyRequest(BaseModel):
-    instruction: str  # e.g., "Add more vegetarian food stops", "Make day 2 more relaxing", "Reduce budget by 20%"
+    current_plan: Dict[str, Any]
+    instruction: str
 
 class TripCreate(BaseModel):
     title: str
@@ -109,5 +106,4 @@ class TripResponse(BaseModel):
     created_at: datetime
     days: List[TripDayResponse] = []
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)

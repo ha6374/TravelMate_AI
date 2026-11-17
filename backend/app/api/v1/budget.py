@@ -76,6 +76,29 @@ def create_expense(
     db.refresh(expense)
     return ExpenseResponse.model_validate(expense)
 
+@router.put("/expenses/{expense_id}", response_model=ExpenseResponse)
+def update_expense(
+    expense_id: int,
+    exp_in: ExpenseUpdate,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """
+    Module 7: Edit an existing expense record.
+    Ensures user ownership before updating fields.
+    """
+    expense = db.query(Expense).filter(Expense.id == expense_id, Expense.user_id == user.id).first()
+    if not expense:
+        raise HTTPException(status_code=404, detail="Expense not found or unauthorized")
+
+    for field, val in exp_in.model_dump(exclude_unset=True).items():
+        if val is not None:
+            setattr(expense, field, val)
+
+    db.commit()
+    db.refresh(expense)
+    return ExpenseResponse.model_validate(expense)
+
 @router.delete("/expenses/{expense_id}")
 def delete_expense(
     expense_id: int,
@@ -84,7 +107,7 @@ def delete_expense(
 ):
     expense = db.query(Expense).filter(Expense.id == expense_id, Expense.user_id == user.id).first()
     if not expense:
-        raise HTTPException(status_code=404, detail="Expense not found")
+        raise HTTPException(status_code=404, detail="Expense not found or unauthorized")
     db.delete(expense)
     db.commit()
     return {"message": "Expense record removed"}

@@ -32,16 +32,90 @@ apiClient.interceptors.request.use((config) => {
   return config;
 });
 
+apiClient.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    if (error.response && error.response.status === 401) {
+      const url = error.config?.url || '';
+      if (!url.includes('/auth/login') && !url.includes('/auth/register')) {
+        localStorage.removeItem('travelmate_token');
+        if (window.location.pathname !== '/login' && window.location.pathname !== '/register') {
+          window.location.href = '/login?session_expired=1';
+        }
+      }
+    }
+    return Promise.reject(error);
+  }
+);
+
 export const api = {
-  // Auth
-  async login(email: string, password: string) {
-    const res = await apiClient.post('/auth/login', { email, password });
+  // Auth (Module 9)
+  async login(identifier: string, password: string, rememberMe = false) {
+    const res = await apiClient.post('/auth/login', {
+      identifier,
+      password,
+      remember_me: rememberMe
+    });
     return res.data;
   },
-  async register(email: string, password: string, full_name: string, phone?: string) {
-    const res = await apiClient.post('/auth/register', { email, password, full_name, phone });
+
+  async register(payload: {
+    full_name: string;
+    email: string;
+    phone: string;
+    password: string;
+    confirm_password?: string;
+    accept_terms?: boolean;
+  }) {
+    const res = await apiClient.post('/auth/register', payload);
     return res.data;
   },
+
+  async verifyEmail(token: string) {
+    const res = await apiClient.get('/auth/verify-email', { params: { token } });
+    return res.data;
+  },
+
+  async resendVerification(email: string) {
+    const res = await apiClient.post('/auth/resend-verification', { email });
+    return res.data;
+  },
+
+  async forgotPasswordEmail(email: string) {
+    const res = await apiClient.post('/auth/forgot-password/email', { email });
+    return res.data;
+  },
+
+  async resetPasswordEmail(payload: { token: string; new_password: string; confirm_password: string }) {
+    const res = await apiClient.post('/auth/reset-password/email', payload);
+    return res.data;
+  },
+
+  async forgotPasswordMobile(phone: string) {
+    const res = await apiClient.post('/auth/forgot-password/mobile', { phone });
+    return res.data;
+  },
+
+  async verifyOTP(payload: { phone: string; otp: string }) {
+    const res = await apiClient.post('/auth/verify-otp', payload);
+    return res.data;
+  },
+
+  async resetPasswordMobile(payload: { phone: string; reset_token: string; new_password: string; confirm_password: string }) {
+    const res = await apiClient.post('/auth/reset-password/mobile', payload);
+    return res.data;
+  },
+
+  async logout() {
+    try {
+      await apiClient.post('/auth/logout');
+    } catch (e) {
+      // Ignored if session already gone
+    } finally {
+      localStorage.removeItem('travelmate_token');
+    }
+  },
+
   async getMe(): Promise<User> {
     const res = await apiClient.get('/auth/me');
     return res.data;
@@ -168,6 +242,10 @@ export const api = {
   },
   async createExpense(expense: Expense): Promise<Expense> {
     const res = await apiClient.post('/budget/expenses', expense);
+    return res.data;
+  },
+  async updateExpense(id: number, expense: Partial<Expense>): Promise<Expense> {
+    const res = await apiClient.put(`/budget/expenses/${id}`, expense);
     return res.data;
   },
   async deleteExpense(id: number) {

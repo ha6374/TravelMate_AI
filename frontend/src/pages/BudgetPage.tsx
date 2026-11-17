@@ -3,6 +3,7 @@ import {
   Wallet,
   Plus,
   Trash2,
+  Edit2,
   PieChart,
   TrendingDown,
   AlertTriangle,
@@ -11,7 +12,8 @@ import {
   Receipt,
   DollarSign,
   CreditCard,
-  QrCode
+  QrCode,
+  X
 } from 'lucide-react';
 import { api } from '../services/api';
 import { BudgetSummary, Expense } from '../types';
@@ -29,6 +31,14 @@ export const BudgetPage: React.FC = () => {
   const [description, setDescription] = useState('');
   const [paymentMethod, setPaymentMethod] = useState('upi');
   const [date, setDate] = useState(new Date().toISOString().split('T')[0]);
+
+  // Modal State for Editing Expense
+  const [editingExpense, setEditingExpense] = useState<Expense | null>(null);
+  const [editCategory, setEditCategory] = useState('food');
+  const [editAmount, setEditAmount] = useState('');
+  const [editDescription, setEditDescription] = useState('');
+  const [editPaymentMethod, setEditPaymentMethod] = useState('upi');
+  const [editDate, setEditDate] = useState('');
 
   useEffect(() => {
     fetchBudgetData();
@@ -80,6 +90,47 @@ export const BudgetPage: React.FC = () => {
         type: 'error',
         title: 'Failed to Record',
         message: 'Please try again.',
+      });
+    }
+  };
+
+  const startEditExpense = (exp: Expense) => {
+    setEditingExpense(exp);
+    setEditCategory(exp.category);
+    setEditAmount(exp.amount.toString());
+    setEditDescription(exp.description);
+    setEditPaymentMethod(exp.payment_method || 'upi');
+    setEditDate(exp.date || new Date().toISOString().split('T')[0]);
+  };
+
+  const handleUpdateExpense = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingExpense?.id || !editAmount || !editDescription) return;
+
+    try {
+      const updated = await api.updateExpense(editingExpense.id, {
+        category: editCategory,
+        amount: parseFloat(editAmount),
+        description: editDescription,
+        payment_method: editPaymentMethod,
+        date: editDate,
+      });
+
+      setExpenses((prev) => prev.map((exp) => (exp.id === updated.id ? updated : exp)));
+      setEditingExpense(null);
+      addToast({
+        type: 'success',
+        title: 'Expense Updated',
+        message: `Updated to ₹${parseFloat(editAmount)} under ${editCategory}.`,
+      });
+
+      const updatedSummary = await api.getBudgetSummary();
+      setBudgetSummary(updatedSummary);
+    } catch (e) {
+      addToast({
+        type: 'error',
+        title: 'Update Failed',
+        message: 'Could not update expense record.',
       });
     }
   };
@@ -191,28 +242,24 @@ export const BudgetPage: React.FC = () => {
                 className="p-5 rounded-3xl bg-white dark:bg-navy-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-2"
               >
                 <div className="flex items-center justify-between">
-                  <span className="font-bold text-xs text-navy-900 dark:text-white">
+                  <span className="font-bold text-xs text-navy-900 dark:text-white capitalize">
                     {cat.category}
                   </span>
                   <span className="text-xs font-bold text-slate-500">
                     {cat.percentage_used}%
                   </span>
                 </div>
-
                 <div className="flex items-baseline justify-between text-xs">
-                  <span className="font-extrabold text-sm text-navy-900 dark:text-white">
+                  <span className="text-sm font-extrabold text-navy-900 dark:text-white">
                     ₹{cat.spent.toLocaleString()}
                   </span>
-                  <span className="text-[11px] text-slate-400">
-                    Allocated: ₹{cat.allocated.toLocaleString()}
+                  <span className="text-slate-400 text-[11px]">
+                    of ₹{cat.allocated.toLocaleString()} alloc
                   </span>
                 </div>
-
                 <div className="w-full h-1.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
                   <div
-                    className={`h-full rounded-full ${
-                      cat.percentage_used > 90 ? 'bg-rose-500' : 'bg-blue-600'
-                    }`}
+                    className="h-full bg-blue-600 rounded-full"
                     style={{ width: `${Math.min(100, cat.percentage_used)}%` }}
                   />
                 </div>
@@ -220,71 +267,72 @@ export const BudgetPage: React.FC = () => {
             ))}
           </div>
 
-          {/* AI Money-Saving Suggestions (Feature 72) */}
-          <div className="p-6 rounded-3xl bg-gradient-to-r from-teal-50/70 to-blue-50/70 dark:from-navy-900 dark:to-navy-900 border border-teal-200 dark:border-teal-900 space-y-3">
-            <div className="flex items-center gap-2 text-xs font-bold text-teal-700 dark:text-teal-300">
-              <Sparkles className="w-4 h-4 animate-pulse" />
-              <span>AI Money-Saving Recommendations</span>
+          {/* AI Cost Saving Tips */}
+          {budgetSummary?.money_saving_suggestions && budgetSummary.money_saving_suggestions.length > 0 && (
+            <div className="p-6 rounded-3xl bg-teal-50 dark:bg-teal-950/30 border border-teal-200 dark:border-teal-800 space-y-3">
+              <div className="flex items-center gap-2 text-teal-800 dark:text-teal-200 font-bold text-xs">
+                <Sparkles className="w-4 h-4 text-teal-600" />
+                <span>AI Intelligent Cost Reduction Insights</span>
+              </div>
+              <ul className="space-y-2 text-xs text-slate-600 dark:text-slate-300">
+                {budgetSummary.money_saving_suggestions.map((sug, idx) => (
+                  <li key={idx} className="flex items-start gap-2">
+                    <CheckCircle2 className="w-3.5 h-3.5 text-teal-600 shrink-0 mt-0.5" />
+                    <span>{sug}</span>
+                  </li>
+                ))}
+              </ul>
             </div>
-            <ul className="text-xs text-slate-600 dark:text-slate-300 space-y-2">
-              {budgetSummary?.money_saving_suggestions?.map((tip, idx) => (
-                <li key={idx} className="flex items-start gap-2">
-                  <span className="text-teal-600 dark:text-teal-400 font-bold shrink-0">💡</span>
-                  <span>{tip}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
+          )}
         </div>
 
         {/* Add Expense Form (Right) */}
         <div className="lg:col-span-5 p-6 rounded-3xl bg-white dark:bg-navy-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-5">
           <h2 className="text-base font-bold text-navy-900 dark:text-white flex items-center gap-2">
-            <Plus className="w-4 h-4 text-blue-600" />
+            <Plus className="w-4 h-4 text-teal-600" />
             <span>Record New Expense</span>
           </h2>
 
           <form onSubmit={handleAddExpense} className="space-y-4">
-            <div className="space-y-1">
-              <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
-                Amount (INR)
-              </label>
-              <div className="relative">
-                <span className="text-xs font-bold text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2">
-                  ₹
-                </span>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                  Category
+                </label>
+                <select
+                  value={category}
+                  onChange={(e) => setCategory(e.target.value)}
+                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-navy-950 text-navy-900 dark:text-white outline-none cursor-pointer"
+                >
+                  <option value="food">Dining & Food</option>
+                  <option value="accommodation">Accommodation</option>
+                  <option value="transportation">Transport / Cabs</option>
+                  <option value="activity">Activities & Tickets</option>
+                  <option value="shopping">Shopping & Souvenirs</option>
+                  <option value="emergency">Emergency / Health</option>
+                  <option value="other">Other Incidentals</option>
+                </select>
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                  Amount (INR)
+                </label>
                 <input
                   type="number"
+                  step="any"
                   required
                   value={amount}
                   onChange={(e) => setAmount(e.target.value)}
-                  placeholder="850"
-                  className="w-full pl-8 pr-3.5 py-2.5 text-xs rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-navy-950 font-bold text-navy-900 dark:text-white outline-none focus:ring-2 focus:ring-blue-500"
+                  placeholder="₹ 850"
+                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-navy-950 text-navy-900 dark:text-white outline-none focus:ring-2 focus:ring-blue-500"
                 />
               </div>
             </div>
 
             <div className="space-y-1">
               <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
-                Category
-              </label>
-              <select
-                value={category}
-                onChange={(e) => setCategory(e.target.value)}
-                className="w-full px-3.5 py-2.5 text-xs rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-navy-950 text-navy-900 dark:text-white font-semibold outline-none cursor-pointer"
-              >
-                <option value="accommodation">Accommodation</option>
-                <option value="food">Food & Dining</option>
-                <option value="transportation">Transportation & Cabs</option>
-                <option value="activity">Activities & Monument Entry</option>
-                <option value="shopping">Shopping & Souvenirs</option>
-                <option value="other">Other Incidentals</option>
-              </select>
-            </div>
-
-            <div className="space-y-1">
-              <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
-                Description / Merchant
+                Description
               </label>
               <input
                 type="text"
@@ -327,7 +375,7 @@ export const BudgetPage: React.FC = () => {
 
             <button
               type="submit"
-              className="w-full py-3 rounded-2xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs shadow-md shadow-blue-600/25 active:scale-95 transition-all flex items-center justify-center gap-2"
+              className="w-full py-3 rounded-2xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs shadow-md shadow-blue-600/25 active:scale-95 transition-all flex items-center justify-center gap-2 cursor-pointer"
             >
               <Receipt className="w-4 h-4" />
               <span>Log Expense</span>
@@ -336,7 +384,7 @@ export const BudgetPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Expense History Table (Feature 71) */}
+      {/* Expense History Table (Module 7) */}
       <div className="p-6 rounded-3xl bg-white dark:bg-navy-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-4">
         <div className="flex items-center justify-between">
           <h3 className="text-base font-bold text-navy-900 dark:text-white">
@@ -366,18 +414,27 @@ export const BudgetPage: React.FC = () => {
                   </div>
                 </div>
 
-                <div className="flex items-center gap-4">
+                <div className="flex items-center gap-3">
                   <span className="font-extrabold text-sm text-navy-900 dark:text-white">
                     ₹{exp.amount.toLocaleString()}
                   </span>
                   {exp.id && (
-                    <button
-                      onClick={() => handleDeleteExpense(exp.id!)}
-                      className="text-slate-400 hover:text-red-500 p-1 rounded transition-colors"
-                      title="Delete record"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
+                    <div className="flex items-center gap-1">
+                      <button
+                        onClick={() => startEditExpense(exp)}
+                        className="text-slate-400 hover:text-blue-500 p-1.5 rounded-lg hover:bg-blue-50 dark:hover:bg-blue-950/40 transition-colors cursor-pointer"
+                        title="Edit expense"
+                      >
+                        <Edit2 className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        onClick={() => handleDeleteExpense(exp.id!)}
+                        className="text-slate-400 hover:text-red-500 p-1.5 rounded-lg hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors cursor-pointer"
+                        title="Delete record"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                   )}
                 </div>
               </div>
@@ -389,6 +446,109 @@ export const BudgetPage: React.FC = () => {
           </p>
         )}
       </div>
+
+      {/* Edit Expense Modal */}
+      {editingExpense && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-navy-900 rounded-3xl p-6 w-full max-w-md shadow-2xl border border-slate-200 dark:border-slate-800 space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="font-bold text-base text-navy-900 dark:text-white flex items-center gap-2">
+                <Edit2 className="w-4 h-4 text-blue-600" />
+                <span>Edit Expense Record</span>
+              </h3>
+              <button
+                onClick={() => setEditingExpense(null)}
+                className="text-slate-400 hover:text-slate-600 p-1 rounded-lg"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleUpdateExpense} className="space-y-3.5">
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Category</label>
+                  <select
+                    value={editCategory}
+                    onChange={(e) => setEditCategory(e.target.value)}
+                    className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-navy-950 text-navy-900 dark:text-white outline-none"
+                  >
+                    <option value="food">Dining & Food</option>
+                    <option value="accommodation">Accommodation</option>
+                    <option value="transportation">Transport / Cabs</option>
+                    <option value="activity">Activities & Tickets</option>
+                    <option value="shopping">Shopping & Souvenirs</option>
+                    <option value="emergency">Emergency / Health</option>
+                    <option value="other">Other Incidentals</option>
+                  </select>
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Amount (INR)</label>
+                  <input
+                    type="number"
+                    step="any"
+                    required
+                    value={editAmount}
+                    onChange={(e) => setEditAmount(e.target.value)}
+                    className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-navy-950 text-navy-900 dark:text-white outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Description</label>
+                <input
+                  type="text"
+                  required
+                  value={editDescription}
+                  onChange={(e) => setEditDescription(e.target.value)}
+                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-navy-950 text-navy-900 dark:text-white outline-none"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Payment Method</label>
+                  <select
+                    value={editPaymentMethod}
+                    onChange={(e) => setEditPaymentMethod(e.target.value)}
+                    className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-navy-950 text-navy-900 dark:text-white outline-none"
+                  >
+                    <option value="upi">UPI / QR Code</option>
+                    <option value="card">Card (Debit/Credit)</option>
+                    <option value="cash">Cash</option>
+                  </select>
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Date</label>
+                  <input
+                    type="date"
+                    value={editDate}
+                    onChange={(e) => setEditDate(e.target.value)}
+                    className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-navy-950 text-navy-900 dark:text-white outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="flex gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingExpense(null)}
+                  className="flex-1 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-navy-800"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="flex-1 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-md shadow-blue-600/20"
+                >
+                  Save Changes
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

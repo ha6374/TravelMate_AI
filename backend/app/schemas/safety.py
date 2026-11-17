@@ -1,4 +1,4 @@
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ConfigDict
 from typing import Optional, List, Dict, Any
 
 class EmergencyContactCreate(BaseModel):
@@ -17,9 +17,7 @@ class EmergencyContactResponse(BaseModel):
     phone_number: str
     email: Optional[str] = None
     is_primary: bool = False
-
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 class SOSAlertRequest(BaseModel):
     latitude: float

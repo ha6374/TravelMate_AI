@@ -1,22 +1,57 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+import logging
+from datetime import datetime, timezone, timedelta
+from typing import Optional
+from fastapi import APIRouter, Depends, HTTPException, status, Request
 from sqlalchemy.orm import Session
 from app.core.database import get_db
-from app.core.security import verify_password, get_password_hash, create_access_token
+from app.core.config import settings
+from app.core.security import (
+    verify_password,
+    get_password_hash,
+    create_access_token,
+    create_refresh_token,
+    hash_token,
+    generate_secure_token,
+    generate_secure_otp,
+    normalize_and_validate_indian_phone,
+    validate_password_strength,
+)
 from app.core.deps import get_current_user
+from app.core.rate_limiter import rate_limiter
 from app.models.user import User, UserPreference
-from app.schemas.user import UserCreate, UserLogin, UserResponse, Token
+from app.models.auth import EmailVerificationToken, PasswordResetToken, OTPVerification
+from app.schemas.user import (
+    UserCreate,
+    UserLogin,
+    UserResponse,
+    Token,
+    ForgotPasswordEmailRequest,
+    ForgotPasswordMobileRequest,
+    VerifyOTPRequest,
+    ResetPasswordEmailRequest,
+    ResetPasswordMobileRequest,
+    ResendVerificationRequest,
+    AuthMessageResponse,
+)
+from app.services.email_service import EmailService
+from app.services.sms_service import sms_provider_instance
 
-router = APIRouter(prefix="/auth", tags=["Authentication"])
+logger = logging.getLogger("travelmate.auth")
+router = APIRouter(prefix="/auth", tags=["Authentication & Account Security"])
 
-def ensure_demo_user(db: Session):
+def ensure_demo_user(db: Session) -> User:
+    """Ensures default Alex Traveler demo user is available and pre-verified."""
     user = db.query(User).filter(User.email == "demo@travelmate.ai").first()
     if not user:
         user = User(
             email="demo@travelmate.ai",
             hashed_password=get_password_hash("password123"),
             full_name="Alex Traveler",
-            phone="+91-98765-43210",
+            phone="+919876543210",
             role="traveler",
+            is_active=True,
+            is_verified=True,
+            is_phone_verified=True,
             avatar_url="https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=300&q=80"
         )
         db.add(user)
@@ -33,52 +68,705 @@ def ensure_demo_user(db: Session):
         )
         db.add(pref)
         db.commit()
+    else:
+        # Guarantee demo user is always active & verified
+        if not user.is_verified or not user.is_active or user.phone != "+919876543210":
+            user.is_verified = True
+            user.is_active = True
+            user.phone = "+919876543210"
+            db.commit()
     return user
 
-@router.post("/register", response_model=Token)
-def register(user_in: UserCreate, db: Session = Depends(get_db)):
-    existing = db.query(User).filter(User.email == user_in.email).first()
-    if existing:
+@router.post("/register", response_model=AuthMessageResponse)
+async def register(
+    user_in: UserCreate,
+    request: Request,
+    db: Session = Depends(get_db)
+):
+    """
+    Module 9: User Signup
+    - Validates all fields, Indian mobile format, and password complexity.
+    - Prevents duplicate email or phone registration.
+    - Stores hashed password using bcrypt.
+    - Dispatches secure email verification link.
+    """
+    client_ip = request.client.host if request.client else "unknown"
+    rate_limiter.enforce(f"reg:{client_ip}", max_attempts=10, window_seconds=300, action_name="registrations")
+
+    # 1. Validate Terms and Conditions
+    if user_in.accept_terms is False:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="User with this email already exists"
+            detail="You must accept the Terms and Conditions to create an account."
         )
 
+    # 2. Validate Password Match
+    if user_in.confirm_password and user_in.password != user_in.confirm_password:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Passwords do not match."
+        )
+
+    # 3. Validate Password Strength
+    try:
+        validate_password_strength(user_in.password)
+    except ValueError as ve:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(ve))
+
+    # 4. Validate and Normalize Indian Mobile Number
+    try:
+        normalized_phone = normalize_and_validate_indian_phone(user_in.phone)
+    except ValueError as ve:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(ve))
+
+    # 5. Check if email already registered
+    existing_email = db.query(User).filter(User.email == user_in.email.lower().strip()).first()
+    if existing_email:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="An account with this email address is already registered."
+        )
+
+    # 6. Check if mobile number already registered
+    existing_phone = db.query(User).filter(User.phone == normalized_phone).first()
+    if existing_phone:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="An account with this mobile number is already registered."
+        )
+
+    # 7. Create User
     user = User(
-        email=user_in.email,
+        email=user_in.email.lower().strip(),
         hashed_password=get_password_hash(user_in.password),
-        full_name=user_in.full_name,
-        phone=user_in.phone,
+        full_name=user_in.full_name.strip(),
+        phone=normalized_phone,
         role=user_in.role or "traveler",
+        is_active=True,
+        is_verified=False,
+        is_phone_verified=False,
         avatar_url="https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=300&q=80"
     )
     db.add(user)
     db.commit()
     db.refresh(user)
 
-    # Initialize preferences
+    # Initialize default preferences
     pref = UserPreference(user_id=user.id)
     db.add(pref)
     db.commit()
-    db.refresh(user)
 
-    token = create_access_token(user.id)
-    return Token(access_token=token, token_type="bearer", user=UserResponse.model_validate(user))
+    # 8. Generate Email Verification Token
+    raw_token = generate_secure_token()
+    token_h = hash_token(raw_token)
+    expires_at = datetime.now(timezone.utc) + timedelta(hours=settings.EMAIL_VERIFICATION_EXPIRE_HOURS)
+
+    verification_record = EmailVerificationToken(
+        user_id=user.id,
+        token_hash=token_h,
+        expires_at=expires_at,
+        is_used=False
+    )
+    db.add(verification_record)
+    db.commit()
+
+    # 9. Send Email Verification
+    email_status = EmailService.send_verification_email(
+        to_email=user.email,
+        full_name=user.full_name,
+        token=raw_token
+    )
+
+    dev_info = None
+    if email_status.get("is_dev_mode"):
+        dev_info = {
+            "is_dev_mode": True,
+            "verification_url": email_status.get("verification_url"),
+            "token": raw_token
+        }
+
+    return AuthMessageResponse(
+        success=True,
+        requires_verification=True,
+        message=f"Registration successful! A verification link has been sent to {user.email}. Please verify your email before logging in.",
+        dev_info=dev_info
+    )
+
+@router.get("/verify-email", response_model=AuthMessageResponse)
+def verify_email(token: str, db: Session = Depends(get_db)):
+    """
+    Module 9: Email Verification Link Receiver
+    Verifies the cryptographic token, validates expiration, and marks account verified.
+    """
+    if not token or len(token) < 10:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid verification token.")
+
+    token_h = hash_token(token.strip())
+    record = db.query(EmailVerificationToken).filter(EmailVerificationToken.token_hash == token_h).first()
+
+    if not record:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Verification token not found or invalid."
+        )
+
+    if record.is_used:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="This verification token has already been used. Please log in."
+        )
+
+    now_utc = datetime.now(timezone.utc)
+    # Handle timezone-naive sqlite timestamps if needed
+    record_expires = record.expires_at.replace(tzinfo=timezone.utc) if record.expires_at.tzinfo is None else record.expires_at
+    if now_utc > record_expires:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="This verification link has expired. Please request a new verification email."
+        )
+
+    # Activate User
+    user = db.query(User).filter(User.id == record.user_id).first()
+    if not user:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found.")
+
+    user.is_verified = True
+    user.is_active = True
+    record.is_used = True
+    db.commit()
+
+    return AuthMessageResponse(
+        success=True,
+        message="Your email has been successfully verified! You can now sign in to your TravelMate AI account."
+    )
+
+@router.post("/resend-verification", response_model=AuthMessageResponse)
+def resend_verification(
+    req: ResendVerificationRequest,
+    request: Request,
+    db: Session = Depends(get_db)
+):
+    """Resends email verification link with cooldown and rate limiting."""
+    client_ip = request.client.host if request.client else "unknown"
+    rate_limiter.enforce(f"resend_verify:{client_ip}", max_attempts=3, window_seconds=300, action_name="resend requests")
+
+    email_clean = req.email.lower().strip()
+    user = db.query(User).filter(User.email == email_clean).first()
+
+    # Generic response to prevent user enumeration
+    generic_msg = "If an unverified account exists with this email address, a new verification link has been sent."
+
+    if not user or user.is_verified:
+        return AuthMessageResponse(success=True, message=generic_msg)
+
+    # Invalidate previous unused verification tokens
+    db.query(EmailVerificationToken).filter(
+        EmailVerificationToken.user_id == user.id,
+        EmailVerificationToken.is_used == False
+    ).update({"is_used": True})
+
+    raw_token = generate_secure_token()
+    token_h = hash_token(raw_token)
+    expires_at = datetime.now(timezone.utc) + timedelta(hours=settings.EMAIL_VERIFICATION_EXPIRE_HOURS)
+
+    verification_record = EmailVerificationToken(
+        user_id=user.id,
+        token_hash=token_h,
+        expires_at=expires_at,
+        is_used=False
+    )
+    db.add(verification_record)
+    db.commit()
+
+    email_status = EmailService.send_verification_email(
+        to_email=user.email,
+        full_name=user.full_name,
+        token=raw_token
+    )
+
+    dev_info = None
+    if email_status.get("is_dev_mode"):
+        dev_info = {
+            "is_dev_mode": True,
+            "verification_url": email_status.get("verification_url"),
+            "token": raw_token
+        }
+
+    return AuthMessageResponse(
+        success=True,
+        message=f"A fresh verification email has been sent to {user.email}.",
+        dev_info=dev_info
+    )
 
 @router.post("/login", response_model=Token)
-def login(login_in: UserLogin, db: Session = Depends(get_db)):
+def login(
+    login_in: UserLogin,
+    request: Request,
+    db: Session = Depends(get_db)
+):
+    """
+    Module 9: User Login
+    Supports login via Email Address OR Indian Mobile Number.
+    Enforces rate limiting, failed attempt lockouts, and JWT token issuing.
+    """
     ensure_demo_user(db)
-    user = db.query(User).filter(User.email == login_in.email).first()
-    if not user or not verify_password(login_in.password, user.hashed_password):
+    client_ip = request.client.host if request.client else "unknown"
+    rate_limiter.enforce(f"login_ip:{client_ip}", max_attempts=15, window_seconds=60, action_name="login attempts")
+
+    # Determine identifier (email or mobile number)
+    raw_identifier = login_in.identifier or login_in.email
+    if not raw_identifier:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Email address or Mobile number is required."
+        )
+
+    identifier = raw_identifier.strip()
+    user: Optional[User] = None
+
+    if "@" in identifier:
+        user = db.query(User).filter(User.email == identifier.lower()).first()
+    else:
+        try:
+            normalized_phone = normalize_and_validate_indian_phone(identifier)
+            user = db.query(User).filter(User.phone == normalized_phone).first()
+        except ValueError:
+            # Fallback to direct string lookup if normalization failed
+            user = db.query(User).filter(User.phone == identifier).first()
+
+    # Rate limit by user key
+    user_key = identifier.lower()
+    rate_limiter.enforce(f"login_user:{user_key}", max_attempts=5, window_seconds=60, action_name="login attempts for this account")
+
+    if not user:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Incorrect email or password",
+            detail="Incorrect credentials or unregistered account.",
             headers={"WWW-Authenticate": "Bearer"},
         )
 
-    token = create_access_token(user.id)
-    return Token(access_token=token, token_type="bearer", user=UserResponse.model_validate(user))
+    # Check Account Lockout
+    if user.locked_until:
+        now_utc = datetime.now(timezone.utc)
+        locked_time = user.locked_until.replace(tzinfo=timezone.utc) if user.locked_until.tzinfo is None else user.locked_until
+        if now_utc < locked_time:
+            remaining_mins = max(1, int((locked_time - now_utc).total_seconds() / 60))
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail=f"Account is temporarily locked due to multiple failed login attempts. Try again in {remaining_mins} minutes."
+            )
+        else:
+            # Lockout expired
+            user.locked_until = None
+            user.failed_login_attempts = 0
+            db.commit()
+
+    # Verify Password
+    if not verify_password(login_in.password, user.hashed_password):
+        user.failed_login_attempts = (user.failed_login_attempts or 0) + 1
+        if user.failed_login_attempts >= 5:
+            user.locked_until = datetime.now(timezone.utc) + timedelta(minutes=15)
+            db.commit()
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="Too many failed login attempts. Account temporarily locked for 15 minutes."
+            )
+        db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail=f"Incorrect password. {5 - user.failed_login_attempts} attempts remaining before temporary lockout.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    # Account checks
+    if not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Account is deactivated. Please contact support."
+        )
+
+    # Email Verification Check (Enforced when REQUIRE_EMAIL_VERIFICATION is True, demo user exempt)
+    if settings.REQUIRE_EMAIL_VERIFICATION and not user.is_verified and user.email != "demo@travelmate.ai":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Your email is not verified. Please verify your email before signing in or click Resend Verification."
+        )
+
+    # Successful login: reset failed attempts
+    user.failed_login_attempts = 0
+    user.locked_until = None
+    db.commit()
+    rate_limiter.reset(f"login_user:{user_key}")
+
+    # Generate Tokens
+    token_delta = timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS) if login_in.remember_me else timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
+    access_token = create_access_token(user.id, expires_delta=token_delta)
+    refresh_token = create_refresh_token(user.id) if login_in.remember_me else None
+
+    return Token(
+        access_token=access_token,
+        refresh_token=refresh_token,
+        token_type="bearer",
+        user=UserResponse.model_validate(user)
+    )
+
+@router.post("/forgot-password/email", response_model=AuthMessageResponse)
+def forgot_password_email(
+    req: ForgotPasswordEmailRequest,
+    request: Request,
+    db: Session = Depends(get_db)
+):
+    """
+    Module 9: Option 1 — Email Password Recovery
+    Generates secure reset token with 15-minute expiration and sends reset link.
+    Returns generic response to prevent account enumeration.
+    """
+    client_ip = request.client.host if request.client else "unknown"
+    rate_limiter.enforce(f"fp_email:{client_ip}", max_attempts=5, window_seconds=300, action_name="password reset requests")
+
+    email_clean = req.email.lower().strip()
+    user = db.query(User).filter(User.email == email_clean).first()
+
+    generic_msg = "If an account is associated with this email, password recovery instructions have been sent."
+
+    if not user:
+        return AuthMessageResponse(success=True, message=generic_msg)
+
+    # Invalidate previous unused reset tokens for this user
+    db.query(PasswordResetToken).filter(
+        PasswordResetToken.user_id == user.id,
+        PasswordResetToken.is_used == False
+    ).update({"is_used": True})
+
+    raw_token = generate_secure_token()
+    token_h = hash_token(raw_token)
+    expires_at = datetime.now(timezone.utc) + timedelta(minutes=settings.PASSWORD_RESET_EXPIRE_MINUTES)
+
+    reset_record = PasswordResetToken(
+        user_id=user.id,
+        token_hash=token_h,
+        expires_at=expires_at,
+        is_used=False
+    )
+    db.add(reset_record)
+    db.commit()
+
+    email_status = EmailService.send_password_reset_email(
+        to_email=user.email,
+        full_name=user.full_name,
+        token=raw_token
+    )
+
+    dev_info = None
+    if email_status.get("is_dev_mode"):
+        dev_info = {
+            "is_dev_mode": True,
+            "reset_url": email_status.get("reset_url"),
+            "token": raw_token
+        }
+
+    return AuthMessageResponse(
+        success=True,
+        message=generic_msg,
+        dev_info=dev_info
+    )
+
+@router.post("/reset-password/email", response_model=AuthMessageResponse)
+def reset_password_email(
+    req: ResetPasswordEmailRequest,
+    db: Session = Depends(get_db)
+):
+    """
+    Module 9: Password Reset Completion (Email Token)
+    Validates token expiration, ensures passwords match strong criteria, and updates hash.
+    """
+    if req.new_password != req.confirm_password:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="New password and confirm password do not match."
+        )
+
+    try:
+        validate_password_strength(req.new_password)
+    except ValueError as ve:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(ve))
+
+    token_h = hash_token(req.token.strip())
+    record = db.query(PasswordResetToken).filter(PasswordResetToken.token_hash == token_h).first()
+
+    if not record:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid or unrecognized password reset token."
+        )
+
+    if record.is_used:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="This password reset token has already been used. Please request a new one."
+        )
+
+    now_utc = datetime.now(timezone.utc)
+    record_expires = record.expires_at.replace(tzinfo=timezone.utc) if record.expires_at.tzinfo is None else record.expires_at
+    if now_utc > record_expires:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="This password reset link has expired. Please submit a new recovery request."
+        )
+
+    user = db.query(User).filter(User.id == record.user_id).first()
+    if not user:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found.")
+
+    # Update password securely
+    user.hashed_password = get_password_hash(req.new_password)
+    user.failed_login_attempts = 0
+    user.locked_until = None
+    record.is_used = True
+    db.commit()
+
+    # Send confirmation email
+    EmailService.send_password_changed_notification(user.email, user.full_name)
+
+    return AuthMessageResponse(
+        success=True,
+        message="Your password has been successfully reset! You can now sign in with your new credentials."
+    )
+
+@router.post("/forgot-password/mobile", response_model=AuthMessageResponse)
+async def forgot_password_mobile(
+    req: ForgotPasswordMobileRequest,
+    request: Request,
+    db: Session = Depends(get_db)
+):
+    """
+    Module 9: Option 2 — Mobile Number Recovery (OTP)
+    Generates cryptographically secure 6-digit OTP, stores hashed token, and dispatches via configured SMS provider.
+    Enforces cooldown and generic enumeration resistance.
+    """
+    client_ip = request.client.host if request.client else "unknown"
+    rate_limiter.enforce(f"fp_mobile:{client_ip}", max_attempts=5, window_seconds=300, action_name="OTP requests")
+
+    try:
+        normalized_phone = normalize_and_validate_indian_phone(req.phone)
+    except ValueError as ve:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(ve))
+
+    # Check cooldown on phone
+    recent_otp = db.query(OTPVerification).filter(
+        OTPVerification.phone == normalized_phone,
+        OTPVerification.purpose == "password_reset"
+    ).order_by(OTPVerification.created_at.desc()).first()
+
+    now_utc = datetime.now(timezone.utc)
+    if recent_otp and recent_otp.created_at:
+        otp_created = recent_otp.created_at.replace(tzinfo=timezone.utc) if recent_otp.created_at.tzinfo is None else recent_otp.created_at
+        elapsed_seconds = (now_utc - otp_created).total_seconds()
+        if elapsed_seconds < settings.OTP_RESEND_COOLDOWN_SECONDS:
+            cooldown_left = int(settings.OTP_RESEND_COOLDOWN_SECONDS - elapsed_seconds)
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail=f"Please wait {cooldown_left} seconds before requesting a new OTP."
+            )
+
+    user = db.query(User).filter(User.phone == normalized_phone).first()
+    generic_msg = "If this mobile number is registered, a 6-digit verification OTP has been sent."
+
+    if not user:
+        return AuthMessageResponse(
+            success=True,
+            message=generic_msg,
+            cooldown_seconds=settings.OTP_RESEND_COOLDOWN_SECONDS
+        )
+
+    # Invalidate previous unverified OTPs
+    db.query(OTPVerification).filter(
+        OTPVerification.phone == normalized_phone,
+        OTPVerification.purpose == "password_reset",
+        OTPVerification.is_verified == False
+    ).delete()
+
+    otp = generate_secure_otp()
+    otp_h = hash_token(otp)
+    expires_at = now_utc + timedelta(minutes=settings.OTP_EXPIRE_MINUTES)
+
+    otp_record = OTPVerification(
+        user_id=user.id,
+        phone=normalized_phone,
+        otp_hash=otp_h,
+        purpose="password_reset",
+        attempts=0,
+        max_attempts=settings.OTP_MAX_ATTEMPTS,
+        expires_at=expires_at,
+        is_verified=False
+    )
+    db.add(otp_record)
+    db.commit()
+
+    sms_res = await sms_provider_instance.send_otp(normalized_phone, otp, purpose="password_reset")
+
+    dev_info = None
+    if sms_res.get("is_dev_mode"):
+        dev_info = {
+            "is_dev_mode": True,
+            "otp": otp,
+            "message": "Dev mode: Real SMS not dispatched. Use this OTP for verification."
+        }
+
+    return AuthMessageResponse(
+        success=True,
+        message=generic_msg,
+        cooldown_seconds=settings.OTP_RESEND_COOLDOWN_SECONDS,
+        dev_info=dev_info
+    )
+
+@router.post("/verify-otp", response_model=AuthMessageResponse)
+def verify_otp(
+    req: VerifyOTPRequest,
+    request: Request,
+    db: Session = Depends(get_db)
+):
+    """
+    Module 9: OTP Verification
+    Verifies 6-digit OTP, enforces attempt threshold, and issues short-lived password reset session token.
+    """
+    try:
+        normalized_phone = normalize_and_validate_indian_phone(req.phone)
+    except ValueError as ve:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(ve))
+
+    record = db.query(OTPVerification).filter(
+        OTPVerification.phone == normalized_phone,
+        OTPVerification.purpose == "password_reset",
+        OTPVerification.is_verified == False
+    ).order_by(OTPVerification.created_at.desc()).first()
+
+    if not record:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="No pending OTP request found for this mobile number or OTP has already been verified."
+        )
+
+    now_utc = datetime.now(timezone.utc)
+    record_expires = record.expires_at.replace(tzinfo=timezone.utc) if record.expires_at.tzinfo is None else record.expires_at
+    if now_utc > record_expires:
+        db.delete(record)
+        db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="This OTP has expired. Please request a new OTP."
+        )
+
+    # Check attempt limit
+    if record.attempts >= record.max_attempts:
+        db.delete(record)
+        db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Too many incorrect OTP attempts. For security, please request a new OTP."
+        )
+
+    record.attempts += 1
+    input_otp_hash = hash_token(req.otp.strip())
+
+    if input_otp_hash != record.otp_hash:
+        db.commit()
+        remaining = record.max_attempts - record.attempts
+        if remaining <= 0:
+            db.delete(record)
+            db.commit()
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Too many incorrect OTP attempts. Please request a new OTP."
+            )
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Invalid OTP. {remaining} attempt(s) remaining."
+        )
+
+    # Successful OTP match: issue reset session token
+    raw_reset_token = generate_secure_token()
+    record.is_verified = True
+    record.reset_token_hash = hash_token(raw_reset_token)
+    db.commit()
+
+    return AuthMessageResponse(
+        success=True,
+        message="OTP verified successfully. You may now reset your password.",
+        reset_token=raw_reset_token
+    )
+
+@router.post("/reset-password/mobile", response_model=AuthMessageResponse)
+def reset_password_mobile(
+    req: ResetPasswordMobileRequest,
+    db: Session = Depends(get_db)
+):
+    """
+    Module 9: Password Reset Completion (Mobile OTP Session)
+    Validates reset token issued after OTP verification and updates password securely.
+    """
+    try:
+        normalized_phone = normalize_and_validate_indian_phone(req.phone)
+    except ValueError as ve:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(ve))
+
+    if req.new_password != req.confirm_password:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="New password and confirm password do not match."
+        )
+
+    try:
+        validate_password_strength(req.new_password)
+    except ValueError as ve:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(ve))
+
+    reset_token_h = hash_token(req.reset_token.strip())
+    otp_record = db.query(OTPVerification).filter(
+        OTPVerification.phone == normalized_phone,
+        OTPVerification.reset_token_hash == reset_token_h,
+        OTPVerification.is_verified == True
+    ).first()
+
+    if not otp_record:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid or expired reset session. Please repeat mobile OTP verification."
+        )
+
+    now_utc = datetime.now(timezone.utc)
+    record_expires = otp_record.expires_at.replace(tzinfo=timezone.utc) if otp_record.expires_at.tzinfo is None else otp_record.expires_at
+    if now_utc > record_expires + timedelta(minutes=10):  # Allow 10 min window to submit new password
+        db.delete(otp_record)
+        db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Password reset session timed out. Please request a new OTP."
+        )
+
+    user = db.query(User).filter(User.phone == normalized_phone).first()
+    if not user:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found.")
+
+    user.hashed_password = get_password_hash(req.new_password)
+    user.failed_login_attempts = 0
+    user.locked_until = None
+    db.delete(otp_record)
+    db.commit()
+
+    EmailService.send_password_changed_notification(user.email, user.full_name)
+
+    return AuthMessageResponse(
+        success=True,
+        message="Password reset successfully! You can now log in using your mobile number or email."
+    )
 
 @router.get("/me", response_model=UserResponse)
 def get_me(user: User = Depends(get_current_user)):
+    """Module 9: Returns verified profile details of the authenticated user."""
     return UserResponse.model_validate(user)
+
+@router.post("/logout")
+def logout(user: User = Depends(get_current_user)):
+    """Module 9: User Logout endpoint."""
+    return {"message": "Successfully logged out."}

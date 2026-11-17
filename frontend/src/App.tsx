@@ -6,12 +6,20 @@ import { Footer } from './components/common/Footer';
 import { SettingsModal } from './components/common/SettingsModal';
 import { SOSModal } from './components/common/SOSModal';
 import { ToastContainer } from './components/common/ToastContainer';
+import { ProtectedRoute } from './components/common/ProtectedRoute';
 import { useAuthStore } from './store/authStore';
 
-// Pages
+// Public & Auth Pages
 import { LandingPage } from './pages/LandingPage';
 import { LoginPage } from './pages/LoginPage';
 import { RegisterPage } from './pages/RegisterPage';
+import { ForgotPasswordPage } from './pages/ForgotPasswordPage';
+import { EmailVerificationPage } from './pages/EmailVerificationPage';
+import { OTPVerificationPage } from './pages/OTPVerificationPage';
+import { ResetPasswordPage } from './pages/ResetPasswordPage';
+import { PasswordResetSuccessPage } from './pages/PasswordResetSuccessPage';
+
+// Authenticated Application Modules
 import { DashboardPage } from './pages/DashboardPage';
 import { TripPlannerPage } from './pages/TripPlannerPage';
 import { LiveTravelPage } from './pages/LiveTravelPage';
@@ -26,7 +34,14 @@ import { TripDetailPage } from './pages/TripDetailPage';
 import { AfterTravelPage } from './pages/AfterTravelPage';
 import { ProfilePage } from './pages/ProfilePage';
 
-const queryClient = new QueryClient();
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      refetchOnWindowFocus: false,
+      retry: 1,
+    },
+  },
+});
 
 export const App: React.FC = () => {
   const { loadUser } = useAuthStore();
@@ -43,22 +58,123 @@ export const App: React.FC = () => {
           
           <main className="flex-1">
             <Routes>
+              {/* Public Routes */}
               <Route path="/" element={<LandingPage />} />
               <Route path="/login" element={<LoginPage />} />
               <Route path="/register" element={<RegisterPage />} />
-              <Route path="/dashboard" element={<DashboardPage />} />
-              <Route path="/planner" element={<TripPlannerPage />} />
-              <Route path="/live" element={<LiveTravelPage />} />
-              <Route path="/chat" element={<ChatPage />} />
-              <Route path="/explore" element={<NearbyDiscoveryPage />} />
-              <Route path="/weather" element={<WeatherPage />} />
-              <Route path="/routes" element={<RouteIntelligencePage />} />
-              <Route path="/budget" element={<BudgetPage />} />
-              <Route path="/safety" element={<SafetyPage />} />
-              <Route path="/trips" element={<MyTripsPage />} />
-              <Route path="/trips/:id" element={<TripDetailPage />} />
-              <Route path="/memories" element={<AfterTravelPage />} />
-              <Route path="/profile" element={<ProfilePage />} />
+              <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+              <Route path="/verify-email" element={<EmailVerificationPage />} />
+              <Route path="/verify-otp" element={<OTPVerificationPage />} />
+              <Route path="/reset-password" element={<ResetPasswordPage />} />
+              <Route path="/reset-password-success" element={<PasswordResetSuccessPage />} />
+
+              {/* Protected Routes (Authentication Enforced) */}
+              <Route
+                path="/dashboard"
+                element={
+                  <ProtectedRoute>
+                    <DashboardPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/planner"
+                element={
+                  <ProtectedRoute>
+                    <TripPlannerPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/live"
+                element={
+                  <ProtectedRoute>
+                    <LiveTravelPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/chat"
+                element={
+                  <ProtectedRoute>
+                    <ChatPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/explore"
+                element={
+                  <ProtectedRoute>
+                    <NearbyDiscoveryPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/weather"
+                element={
+                  <ProtectedRoute>
+                    <WeatherPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/routes"
+                element={
+                  <ProtectedRoute>
+                    <RouteIntelligencePage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/budget"
+                element={
+                  <ProtectedRoute>
+                    <BudgetPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/safety"
+                element={
+                  <ProtectedRoute>
+                    <SafetyPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/trips"
+                element={
+                  <ProtectedRoute>
+                    <MyTripsPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/trips/:id"
+                element={
+                  <ProtectedRoute>
+                    <TripDetailPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/memories"
+                element={
+                  <ProtectedRoute>
+                    <AfterTravelPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/profile"
+                element={
+                  <ProtectedRoute>
+                    <ProfilePage />
+                  </ProtectedRoute>
+                }
+              />
+
+              {/* Catch-all redirect */}
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
           </main>

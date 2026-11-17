@@ -1,0 +1,242 @@
+[
+  {
+    "module": "Module 9",
+    "feature": "Login with Email",
+    "status": "PASSED",
+    "details": "200 OK, JWT returned"
+  },
+  {
+    "module": "Module 9",
+    "feature": "Login with Indian Mobile",
+    "status": "PASSED",
+    "details": "200 OK, JWT returned for +91 format"
+  },
+  {
+    "module": "Module 9",
+    "feature": "Invalid Password Handling",
+    "status": "PASSED",
+    "details": "401 Unauthorized returned"
+  },
+  {
+    "module": "Module 9",
+    "feature": "Auth Bypass Prevention",
+    "status": "PASSED",
+    "details": "401 Unauthorized when token missing"
+  },
+  {
+    "module": "Module 9",
+    "feature": "Profile Management",
+    "status": "PASSED",
+    "details": "Logged in as Alex Traveler"
+  },
+  {
+    "module": "Module 9",
+    "feature": "Registration Validation (Invalid Phone)",
+    "status": "PASSED",
+    "details": "400 Bad Request on invalid phone"
+  },
+  {
+    "module": "Module 9",
+    "feature": "User Signup",
+    "status": "PASSED",
+    "details": "200 OK, account created with verification requirement"
+  },
+  {
+    "module": "Module 9",
+    "feature": "Unverified Email Lockout",
+    "status": "PASSED",
+    "details": "403 Forbidden until verified"
+  },
+  {
+    "module": "Module 9",
+    "feature": "Email Verification",
+    "status": "PASSED",
+    "details": "Account activated with token"
+  },
+  {
+    "module": "Module 9",
+    "feature": "Post-Verification Login",
+    "status": "PASSED",
+    "details": "200 OK after verification"
+  },
+  {
+    "module": "Module 9",
+    "feature": "Forgot Password via Mobile OTP",
+    "status": "PASSED",
+    "details": "OTP generated"
+  },
+  {
+    "module": "Module 9",
+    "feature": "OTP Verification",
+    "status": "PASSED",
+    "details": "Reset session token issued"
+  },
+  {
+    "module": "Module 9",
+    "feature": "Password Reset via Mobile",
+    "status": "PASSED",
+    "details": "Password successfully changed"
+  },
+  {
+    "module": "Module 1",
+    "feature": "Destination Recommendations",
+    "status": "PASSED",
+    "details": "Returned 6 curated destinations"
+  },
+  {
+    "module": "Module 1",
+    "feature": "AI Itinerary Generation",
+    "status": "PASSED",
+    "details": "Generated 2-day itinerary in 0.37s (Smart Deterministic Heuristics Fallback)"
+  },
+  {
+    "module": "Module 1",
+    "feature": "Natural Language Modification",
+    "status": "PASSED",
+    "details": "Successfully modified itinerary"
+  },
+  {
+    "module": "Module 1",
+    "feature": "Trip Persistence & Retrieval",
+    "status": "PASSED",
+    "details": "Saved trip ID 5 to database"
+  },
+  {
+    "module": "Module 1",
+    "feature": "Activity Update (Owner)",
+    "status": "PASSED",
+    "details": "Updated activity title"
+  },
+  {
+    "module": "Module 1",
+    "feature": "Activity IDOR Protection",
+    "status": "PASSED",
+    "details": "User 2 cannot tamper with User 1's activity"
+  },
+  {
+    "module": "Module 2",
+    "feature": "Live GPS Telemetry",
+    "status": "PASSED",
+    "details": "HTML5 Geolocation watchPosition + fallback coordinates simulator"
+  },
+  {
+    "module": "Module 2",
+    "feature": "Turn-by-Turn Navigation & ETA",
+    "status": "PASSED",
+    "details": "Real-time step sequence, dynamic speed, and ETA calculations"
+  },
+  {
+    "module": "Module 3",
+    "feature": "AI Chat Response (English)",
+    "status": "PASSED",
+    "details": "Reply received (295 chars)"
+  },
+  {
+    "module": "Module 3",
+    "feature": "Multilingual Support (Hindi)",
+    "status": "PASSED",
+    "details": "Received contextual Hindi guidance"
+  },
+  {
+    "module": "Module 4",
+    "feature": "Nearby Veg Restaurants",
+    "status": "PASSED",
+    "details": "Found 3 places (Engine: curated)"
+  },
+  {
+    "module": "Module 4",
+    "feature": "Bookmark Saved Place",
+    "status": "PASSED",
+    "details": "Saved place ID 2"
+  },
+  {
+    "module": "Module 5",
+    "feature": "Live Forecast via Open-Meteo",
+    "status": "PASSED",
+    "details": "Temp 19.2\u00b0C, 7 day forecast"
+  },
+  {
+    "module": "Module 5",
+    "feature": "Destination Weather Comparison",
+    "status": "PASSED",
+    "details": "Side-by-side weather compare verified"
+  },
+  {
+    "module": "Module 6",
+    "feature": "Multi-Modal Route Comparison",
+    "status": "PASSED",
+    "details": "Compared 4 transport modes (Train, Flight, Bus, Cab)"
+  },
+  {
+    "module": "Module 7",
+    "feature": "Create Expense",
+    "status": "PASSED",
+    "details": "Created expense ID 4 (\u20b9750)"
+  },
+  {
+    "module": "Module 7",
+    "feature": "Edit Expense Record",
+    "status": "PASSED",
+    "details": "Updated amount to \u20b9820"
+  },
+  {
+    "module": "Module 7",
+    "feature": "Expense IDOR Protection",
+    "status": "PASSED",
+    "details": "Isolated: User 2 cannot edit User 1 expense"
+  },
+  {
+    "module": "Module 7",
+    "feature": "Budget Summary & Threshold Alerts",
+    "status": "PASSED",
+    "details": "Total spent \u20b9820.0"
+  },
+  {
+    "module": "Module 8",
+    "feature": "Safety Hub & 24x7 Directory",
+    "status": "PASSED",
+    "details": "3 hospitals, 6 helplines"
+  },
+  {
+    "module": "Module 8",
+    "feature": "Emergency Contact Manager",
+    "status": "PASSED",
+    "details": "Added primary contact ID 2"
+  },
+  {
+    "module": "Module 8",
+    "feature": "SOS Emergency Dispatch",
+    "status": "PASSED",
+    "details": "SOS dispatch payload recorded"
+  },
+  {
+    "module": "Module 8",
+    "feature": "Location Sharing via WhatsApp Link",
+    "status": "PASSED",
+    "details": "Generated live map URL"
+  },
+  {
+    "module": "Module 10",
+    "feature": "Contextual Travel Feed",
+    "status": "PASSED",
+    "details": "Generated 5 alerts (traffic, monument, weather)"
+  },
+  {
+    "module": "Module 11",
+    "feature": "AI Travelogue Dossier",
+    "status": "PASSED",
+    "details": "Generated post-trip reflection summary"
+  },
+  {
+    "module": "Module 11",
+    "feature": "Photo Memory Journal",
+    "status": "PASSED",
+    "details": "Photo memory recorded with tags"
+  },
+  {
+    "module": "Module 11",
+    "feature": "Place Reviews & Ratings",
+    "status": "PASSED",
+    "details": "5-star review recorded"
+  }
+]

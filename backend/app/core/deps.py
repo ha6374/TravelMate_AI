@@ -14,26 +14,33 @@ def get_current_user(
 ) -> User:
     credentials_exception = HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
-        detail="Could not validate credentials",
+        detail="Could not validate credentials or session expired",
         headers={"WWW-Authenticate": "Bearer"},
     )
     if not token:
-        # Check if there is a demo/default fallback user for ease of local testing
-        fallback_user = db.query(User).filter(User.email == "demo@travelmate.ai").first()
-        if fallback_user:
-            return fallback_user
         raise credentials_exception
 
     payload = decode_access_token(token)
     if not payload:
         raise credentials_exception
+
     user_id = payload.get("sub")
-    if not user_id:
+    token_type = payload.get("type", "access")
+    if not user_id or token_type != "access":
         raise credentials_exception
 
-    user = db.query(User).filter(User.id == int(user_id)).first()
-    if not user or not user.is_active:
+    try:
+        user = db.query(User).filter(User.id == int(user_id)).first()
+    except (ValueError, TypeError):
         raise credentials_exception
+
+    if not user:
+        raise credentials_exception
+    if not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="User account is deactivated"
+        )
     return user
 
 def get_optional_current_user(
@@ -41,11 +48,14 @@ def get_optional_current_user(
     db: Session = Depends(get_db)
 ) -> Optional[User]:
     if not token:
-        return db.query(User).filter(User.email == "demo@travelmate.ai").first()
+        return None
     payload = decode_access_token(token)
     if not payload:
-        return db.query(User).filter(User.email == "demo@travelmate.ai").first()
+        return None
     user_id = payload.get("sub")
     if not user_id:
         return None
-    return db.query(User).filter(User.id == int(user_id)).first()
+    try:
+        return db.query(User).filter(User.id == int(user_id), User.is_active == True).first()
+    except Exception:
+        return None

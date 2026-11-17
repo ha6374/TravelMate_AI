@@ -1,0 +1,7 @@
+import '@testing-library/jest-dom/vitest';
+import { vi } from 'vitest';
+
+vi.mock('canvas-confetti', () => ({
+  default: vi.fn(),
+  __esModule: true,
+}));

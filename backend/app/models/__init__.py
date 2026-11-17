@@ -1,4 +1,5 @@
 from app.models.user import User, UserPreference
+from app.models.auth import EmailVerificationToken, PasswordResetToken, OTPVerification, RefreshToken
 from app.models.trip import Trip, TripDay, Activity
 from app.models.destination import Destination, SavedPlace
 from app.models.conversation import Conversation, Message
@@ -10,6 +11,10 @@ from app.models.history import TravelHistory, PhotoJournal, Review
 __all__ = [
     "User",
     "UserPreference",
+    "EmailVerificationToken",
+    "PasswordResetToken",
+    "OTPVerification",
+    "RefreshToken",
     "Trip",
     "TripDay",
     "Activity",

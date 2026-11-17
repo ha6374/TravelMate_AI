@@ -1,8 +1,10 @@
 import logging
+from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from app.core.config import settings
 from app.core.database import engine, Base, SessionLocal
+from app.core.migrate import run_db_migrations
 from app.api.v1 import api_v1_router
 from app.models.user import User, UserPreference
 from app.models.destination import Destination
@@ -13,44 +15,26 @@ from app.ai.destination_recommendation_service import DestinationRecommendationS
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
 logger = logging.getLogger("travelmate.main")
 
-# Create tables
-Base.metadata.create_all(bind=engine)
-
-app = FastAPI(
-    title=settings.PROJECT_NAME,
-    description="Explore Smarter. Travel Better. Complete AI-Powered Real-Time Travel Assistance Platform.",
-    version="1.0.0",
-    docs_url="/docs",
-    redoc_url="/redoc",
-    openapi_url="/openapi.json"
-)
-
-# CORS setup
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],  # Permits local dev and preview clients
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
-
-# Mount API Router
-app.include_router(api_v1_router, prefix=settings.API_V1_STR)
-
-@app.on_event("startup")
-def startup_event():
+@asynccontextmanager
+async def lifespan(app: FastAPI):
     logger.info("Initializing TravelMate AI Engine...")
+    # 1. Run migrations safely
+    run_db_migrations()
+
+    # 2. Database seeding
     db = SessionLocal()
     try:
-        # 1. Seed demo user if not present
         demo_user = db.query(User).filter(User.email == "demo@travelmate.ai").first()
         if not demo_user:
             demo_user = User(
                 email="demo@travelmate.ai",
                 hashed_password=get_password_hash("password123"),
                 full_name="Alex Traveler",
-                phone="+91-98765-43210",
+                phone="+919876543210",
                 role="traveler",
+                is_active=True,
+                is_verified=True,
+                is_phone_verified=True,
                 avatar_url="https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=300&q=80"
             )
             db.add(demo_user)
@@ -68,8 +52,15 @@ def startup_event():
             db.add(pref)
             db.commit()
             logger.info("Default demo traveler seeded: demo@travelmate.ai / password123")
+        else:
+            # Ensure demo user is active & verified
+            if not demo_user.is_verified or not demo_user.is_active or demo_user.phone != "+919876543210":
+                demo_user.is_verified = True
+                demo_user.is_active = True
+                demo_user.phone = "+919876543210"
+                db.commit()
 
-        # 2. Seed curated Indian destinations if table empty
+        # Seed curated Indian destinations if table empty
         if db.query(Destination).count() == 0:
             for d in DestinationRecommendationService.CURATED_DESTINATIONS:
                 dest_model = Destination(
@@ -92,6 +83,32 @@ def startup_event():
         logger.error(f"Error during startup data initialization: {e}")
     finally:
         db.close()
+
+    yield
+    logger.info("TravelMate AI Engine shutdown complete.")
+
+app = FastAPI(
+    title=settings.PROJECT_NAME,
+    description="Explore Smarter. Travel Better. Complete AI-Powered Real-Time Travel Assistance Platform.",
+    version="1.0.0",
+    docs_url="/docs",
+    redoc_url="/redoc",
+    openapi_url="/openapi.json",
+    lifespan=lifespan
+)
+
+# CORS setup: specific origins for browser security compliance
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.cors_origins,
+    allow_origin_regex=r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$",
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+# Mount API Router
+app.include_router(api_v1_router, prefix=settings.API_V1_STR)
 
 @app.get("/")
 def root():

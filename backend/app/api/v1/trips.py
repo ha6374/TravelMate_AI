@@ -35,14 +35,13 @@ def generate_ai_itinerary(
 
 @router.post("/modify", response_model=Dict[str, Any])
 def modify_ai_itinerary(
-    current_plan: Dict[str, Any],
     mod_req: TripModifyRequest,
     user: User = Depends(get_current_user)
 ):
     """
     Module 1: Modifies an existing itinerary in place using natural language instructions.
     """
-    modified = TravelPlanningService.modify_itinerary(current_plan, mod_req.instruction)
+    modified = TravelPlanningService.modify_itinerary(mod_req.current_plan, mod_req.instruction)
     return modified
 
 @router.get("/destinations/recommendations")
@@ -163,9 +162,15 @@ def update_activity(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    activity = db.query(Activity).filter(Activity.id == activity_id).first()
+    activity = (
+        db.query(Activity)
+        .join(TripDay, Activity.trip_day_id == TripDay.id)
+        .join(Trip, TripDay.trip_id == Trip.id)
+        .filter(Activity.id == activity_id, Trip.user_id == user.id)
+        .first()
+    )
     if not activity:
-        raise HTTPException(status_code=404, detail="Activity not found")
+        raise HTTPException(status_code=404, detail="Activity not found or unauthorized")
 
     for field, val in act_in.model_dump(exclude_unset=True).items():
         setattr(activity, field, val)
