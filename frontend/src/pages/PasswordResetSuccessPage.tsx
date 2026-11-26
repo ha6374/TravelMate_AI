@@ -17,29 +17,29 @@ export const PasswordResetSuccessPage: React.FC = () => {
   }, []);
 
   return (
-    <div className="min-h-[85vh] flex items-center justify-center px-4 py-12">
-      <div className="w-full max-w-md bg-white dark:bg-navy-900 rounded-3xl shadow-xl border border-slate-200 dark:border-slate-800 p-8 text-center space-y-6">
-        <div className="w-20 h-20 rounded-full bg-emerald-100 dark:bg-emerald-950/60 flex items-center justify-center text-emerald-600 dark:text-emerald-400 mx-auto shadow-inner">
-          <CheckCircle2 className="w-12 h-12" />
+    <div className="min-h-[82vh] flex items-center justify-center px-3 sm:px-4 py-8 sm:py-12">
+      <div className="w-full max-w-md bg-brand-surface dark:bg-dark-card rounded-2xl shadow-sm border border-brand-border dark:border-dark-border p-5 sm:p-8 text-center space-y-6">
+        <div className="w-16 h-16 rounded-full bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 flex items-center justify-center text-emerald-600 dark:text-emerald-400 mx-auto">
+          <CheckCircle2 className="w-10 h-10" />
         </div>
 
         <div className="space-y-2">
-          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 text-xs font-bold">
+          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 text-xs font-bold">
             <Sparkles className="w-3.5 h-3.5" />
             <span>Account Recovered</span>
           </div>
-          <h2 className="text-2xl font-extrabold text-navy-900 dark:text-white">
+          <h1 className="text-2xl font-extrabold text-brand-text dark:text-dark-text">
             Password Changed!
-          </h2>
-          <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+          </h1>
+          <p className="text-xs text-brand-muted dark:text-dark-muted leading-relaxed">
             Your TravelMate AI password has been securely updated. You can now log into your account using your new credentials.
           </p>
         </div>
 
-        <div className="p-4 rounded-2xl bg-slate-50 dark:bg-navy-950/60 border border-slate-200 dark:border-slate-800 text-left flex items-start gap-3">
-          <ShieldCheck className="w-5 h-5 text-teal-600 dark:text-teal-400 shrink-0 mt-0.5" />
-          <div className="text-[11px] text-slate-600 dark:text-slate-300 space-y-0.5">
-            <span className="font-bold block text-navy-900 dark:text-white">
+        <div className="p-4 rounded-xl bg-brand-bg dark:bg-dark-subtle border border-brand-border dark:border-dark-border text-left flex items-start gap-3">
+          <ShieldCheck className="w-5 h-5 text-teal-700 dark:text-brand-teal shrink-0 mt-0.5" />
+          <div className="text-xs text-brand-muted dark:text-dark-muted space-y-0.5">
+            <span className="font-bold block text-brand-text dark:text-dark-text">
               Security Notice
             </span>
             <span>
@@ -50,7 +50,7 @@ export const PasswordResetSuccessPage: React.FC = () => {
 
         <Link
           to="/login"
-          className="inline-flex items-center justify-center gap-2 w-full py-3.5 rounded-xl bg-gradient-to-r from-blue-600 to-teal-600 hover:from-blue-700 hover:to-teal-700 text-white font-bold text-xs shadow-lg shadow-blue-600/25 active:scale-95 transition-all cursor-pointer"
+          className="inline-flex items-center justify-center gap-2 w-full py-3 min-h-[44px] rounded-xl bg-brand-blue hover:bg-blue-700 text-white font-bold text-xs transition-colors"
         >
           <span>Sign In to Your Account</span>
           <ArrowRight className="w-4 h-4" />

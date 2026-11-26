@@ -4,18 +4,15 @@ import {
   Calendar,
   Sparkles,
   MapPin,
-  Wallet,
   Users,
   Utensils,
   Clock,
   Send,
   Save,
-  CheckCircle2,
   RefreshCw,
-  Layers,
-  ArrowRight,
   ChevronDown,
-  ChevronUp
+  ChevronUp,
+  AlertCircle
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { api } from '../services/api';
@@ -41,6 +38,7 @@ export const TripPlannerPage: React.FC = () => {
   const [isGenerating, setIsGenerating] = useState(false);
   const [isModifying, setIsModifying] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const [planError, setPlanError] = useState<string | null>(null);
   const [itinerary, setItinerary] = useState<any>(null);
   const [modificationPrompt, setModificationPrompt] = useState('');
   const [expandedDay, setExpandedDay] = useState<number>(1);
@@ -49,7 +47,6 @@ export const TripPlannerPage: React.FC = () => {
     'heritage', 'food', 'nature', 'photography', 'culture', 'relaxation', 'adventure', 'shopping'
   ];
 
-  // Auto-generate initial itinerary on load
   useEffect(() => {
     handleGeneratePlan();
   }, []);
@@ -64,6 +61,7 @@ export const TripPlannerPage: React.FC = () => {
 
   const handleGeneratePlan = async () => {
     setIsGenerating(true);
+    setPlanError(null);
     try {
       const req: TripPlanRequest = {
         destination,
@@ -86,11 +84,13 @@ export const TripPlannerPage: React.FC = () => {
         title: 'Itinerary Generated',
         message: `Personalized ${plan.days?.length || 3}-day schedule for ${destination} is ready!`,
       });
-    } catch (err) {
+    } catch (err: any) {
+      const msg = err?.response?.data?.detail || 'Could not generate plan. Please try again.';
+      setPlanError(msg);
       addToast({
         type: 'error',
         title: 'Generation Failed',
-        message: 'Could not generate plan. Please try again.',
+        message: msg,
       });
     } finally {
       setIsGenerating(false);
@@ -127,11 +127,11 @@ export const TripPlannerPage: React.FC = () => {
     setIsSaving(true);
     try {
       const saved = await api.saveTrip(itinerary);
-      confetti({
-        particleCount: 80,
-        spread: 60,
-        origin: { y: 0.6 },
-      });
+      try {
+        confetti({ particleCount: 80, spread: 60, origin: { y: 0.6 } });
+      } catch {
+        // Ignore if canvas unavailable
+      }
       addToast({
         type: 'success',
         title: 'Trip Saved Permanently',
@@ -149,7 +149,6 @@ export const TripPlannerPage: React.FC = () => {
     }
   };
 
-  // Convert current day activities into map markers
   const currentDayActivities =
     itinerary?.days?.find((d: any) => d.day_number === expandedDay)?.activities || [];
 
@@ -168,27 +167,28 @@ export const TripPlannerPage: React.FC = () => {
     : { latitude: 26.9124, longitude: 75.7873 };
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-6">
       {/* Page Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-blue-100 dark:bg-blue-950/70 text-blue-700 dark:text-blue-300 text-xs font-bold mb-2">
+        <div className="space-y-1">
+          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800 text-brand-blue dark:text-blue-300 text-xs font-bold">
             <Sparkles className="w-3.5 h-3.5" />
-            <span>Module 1 — AI Trip Planner & Itinerary Engine</span>
+            <span>AI Trip Planner & Itinerary Engine</span>
           </div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold text-navy-900 dark:text-white">
+          <h1 className="text-2xl sm:text-3xl font-extrabold text-brand-text dark:text-dark-text">
             Plan Your Journey with Autonomous AI
           </h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
-            Day-wise scheduling, budget allocations, dietary curation, and dynamic natural language revisions.
+          <p className="text-xs sm:text-sm text-brand-muted dark:text-dark-muted">
+            Day-wise scheduling, budget allocations, dietary curation, and natural language revisions.
           </p>
         </div>
 
         {itinerary && (
           <button
+            type="button"
             onClick={handleSaveTrip}
             disabled={isSaving}
-            className="self-start md:self-auto px-5 py-2.5 rounded-2xl bg-teal-600 hover:bg-teal-700 text-white font-bold text-xs shadow-lg shadow-teal-600/25 active:scale-95 transition-all flex items-center gap-2"
+            className="self-start md:self-auto px-5 py-2.5 min-h-[42px] rounded-xl bg-teal-600 hover:bg-teal-700 disabled:opacity-60 text-white font-bold text-xs transition-colors flex items-center gap-2 cursor-pointer"
           >
             {isSaving ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
             <span>Save to My Trips</span>
@@ -196,55 +196,74 @@ export const TripPlannerPage: React.FC = () => {
         )}
       </div>
 
+      {planError && (
+        <div role="alert" className="p-4 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800 text-red-700 dark:text-red-300 text-xs flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            <span>{planError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={handleGeneratePlan}
+            className="px-3.5 py-1.5 rounded-lg bg-red-600 text-white font-bold text-xs cursor-pointer"
+          >
+            Retry
+          </button>
+        </div>
+      )}
+
       {/* Main Grid: Input Wizard (Left) & Itinerary View (Right) */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Input Parameters Card */}
-        <div className="lg:col-span-4 p-6 rounded-3xl bg-white dark:bg-navy-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-5">
-          <h2 className="font-extrabold text-base text-navy-900 dark:text-white flex items-center gap-2">
-            <Calendar className="w-4 h-4 text-blue-600" />
+        <div className="lg:col-span-4 p-5 sm:p-6 rounded-2xl bg-brand-surface dark:bg-dark-card border border-brand-border dark:border-dark-border shadow-xs space-y-5">
+          <h2 className="font-extrabold text-base text-brand-text dark:text-dark-text flex items-center gap-2">
+            <Calendar className="w-4 h-4 text-brand-blue dark:text-blue-400" />
             <span>Trip Parameters</span>
           </h2>
 
           <div className="space-y-4">
             {/* Destination */}
-            <div className="space-y-1">
-              <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
+            <div className="space-y-1.5">
+              <label htmlFor="planner-destination" className="text-xs font-bold text-brand-text dark:text-dark-text">
                 Destination
               </label>
               <div className="relative">
-                <MapPin className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <MapPin className="w-4 h-4 text-brand-muted dark:text-dark-muted absolute left-3.5 top-1/2 -translate-y-1/2" />
                 <input
+                  id="planner-destination"
                   type="text"
                   value={destination}
                   onChange={(e) => setDestination(e.target.value)}
                   placeholder="e.g. Jaipur, Rajasthan"
-                  className="w-full pl-10 pr-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-navy-950 text-navy-900 dark:text-white text-xs font-semibold focus:ring-2 focus:ring-blue-500 outline-none"
+                  className="w-full pl-10 pr-3.5 py-2.5 min-h-[42px] text-xs font-semibold tm-input"
                 />
               </div>
             </div>
 
-            {/* Dates */}
-            <div className="grid grid-cols-2 gap-2">
-              <div className="space-y-1">
-                <label className="text-[11px] font-bold text-slate-600 dark:text-slate-400">
+            {/* Dates (stacks on 320px-430px, 2-col on sm+) */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <label htmlFor="planner-start" className="text-xs font-bold text-brand-text dark:text-dark-text">
                   Start Date
                 </label>
                 <input
+                  id="planner-start"
                   type="date"
                   value={startDate}
                   onChange={(e) => setStartDate(e.target.value)}
-                  className="w-full px-2.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-navy-950 text-navy-900 dark:text-white text-xs outline-none"
+                  className="w-full px-3 py-2 min-h-[40px] text-xs tm-input"
                 />
               </div>
-              <div className="space-y-1">
-                <label className="text-[11px] font-bold text-slate-600 dark:text-slate-400">
+              <div className="space-y-1.5">
+                <label htmlFor="planner-end" className="text-xs font-bold text-brand-text dark:text-dark-text">
                   End Date
                 </label>
                 <input
+                  id="planner-end"
                   type="date"
                   value={endDate}
                   onChange={(e) => setEndDate(e.target.value)}
-                  className="w-full px-2.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-navy-950 text-navy-900 dark:text-white text-xs outline-none"
+                  className="w-full px-3 py-2 min-h-[40px] text-xs tm-input"
                 />
               </div>
             </div>
@@ -252,27 +271,28 @@ export const TripPlannerPage: React.FC = () => {
             {/* Budget Slider */}
             <div className="space-y-2">
               <div className="flex items-center justify-between text-xs">
-                <span className="font-bold text-slate-700 dark:text-slate-300">Total Budget (INR)</span>
-                <span className="font-extrabold text-blue-600 dark:text-blue-400">₹{budget.toLocaleString()}</span>
+                <label htmlFor="planner-budget" className="font-bold text-brand-text dark:text-dark-text">Total Budget (INR)</label>
+                <span className="font-extrabold text-brand-blue dark:text-blue-400">₹{budget.toLocaleString()}</span>
               </div>
               <input
+                id="planner-budget"
                 type="range"
                 min="5000"
                 max="150000"
                 step="2500"
                 value={budget}
                 onChange={(e) => setBudget(Number(e.target.value))}
-                className="w-full accent-blue-600 cursor-pointer"
+                className="w-full accent-brand-blue cursor-pointer"
               />
             </div>
 
             {/* Party Type */}
             <div className="space-y-1.5">
-              <label className="text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
-                <Users className="w-3.5 h-3.5" />
+              <span className="text-xs font-bold text-brand-text dark:text-dark-text flex items-center gap-1.5">
+                <Users className="w-3.5 h-3.5 text-brand-muted dark:text-dark-muted" />
                 <span>Party Composition</span>
-              </label>
-              <div className="grid grid-cols-4 gap-1.5 text-xs font-bold">
+              </span>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 text-xs font-bold">
                 {(['solo', 'couple', 'family', 'group'] as const).map((type) => (
                   <button
                     key={type}
@@ -284,10 +304,10 @@ export const TripPlannerPage: React.FC = () => {
                       if (type === 'family') setGroupSize(4);
                       if (type === 'group') setGroupSize(5);
                     }}
-                    className={`py-2 rounded-xl capitalize transition-all ${
+                    className={`py-2 min-h-[38px] rounded-xl capitalize transition-colors cursor-pointer ${
                       partyType === type
-                        ? 'bg-blue-600 text-white shadow-sm'
-                        : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+                        ? 'bg-brand-blue text-white'
+                        : 'bg-brand-bg dark:bg-dark-subtle border border-brand-border dark:border-dark-border text-brand-text dark:text-dark-text hover:border-brand-blue'
                     }`}
                   >
                     {type}
@@ -298,20 +318,20 @@ export const TripPlannerPage: React.FC = () => {
 
             {/* Dietary Preference */}
             <div className="space-y-1.5">
-              <label className="text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
-                <Utensils className="w-3.5 h-3.5" />
+              <span className="text-xs font-bold text-brand-text dark:text-dark-text flex items-center gap-1.5">
+                <Utensils className="w-3.5 h-3.5 text-brand-muted dark:text-dark-muted" />
                 <span>Dietary Preference</span>
-              </label>
+              </span>
               <div className="grid grid-cols-2 gap-1.5 text-xs font-semibold">
                 {(['vegetarian', 'vegan', 'halal', 'any'] as const).map((d) => (
                   <button
                     key={d}
                     type="button"
                     onClick={() => setDietary(d)}
-                    className={`py-1.5 px-3 rounded-xl capitalize text-left transition-all ${
+                    className={`py-2 px-3 min-h-[38px] rounded-xl capitalize text-left transition-colors cursor-pointer ${
                       dietary === d
-                        ? 'bg-emerald-600 text-white shadow-sm'
-                        : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                        ? 'bg-teal-600 text-white'
+                        : 'bg-brand-bg dark:bg-dark-subtle border border-brand-border dark:border-dark-border text-brand-text dark:text-dark-text hover:border-brand-teal'
                     }`}
                   >
                     {d}
@@ -322,20 +342,20 @@ export const TripPlannerPage: React.FC = () => {
 
             {/* Travel Pace */}
             <div className="space-y-1.5">
-              <label className="text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
-                <Clock className="w-3.5 h-3.5" />
+              <span className="text-xs font-bold text-brand-text dark:text-dark-text flex items-center gap-1.5">
+                <Clock className="w-3.5 h-3.5 text-brand-muted dark:text-dark-muted" />
                 <span>Travel Pace</span>
-              </label>
+              </span>
               <div className="grid grid-cols-3 gap-1.5 text-xs font-semibold">
                 {(['relaxed', 'moderate', 'fast'] as const).map((p) => (
                   <button
                     key={p}
                     type="button"
                     onClick={() => setPace(p)}
-                    className={`py-1.5 rounded-xl capitalize transition-all ${
+                    className={`py-2 min-h-[38px] rounded-xl capitalize transition-colors cursor-pointer ${
                       pace === p
-                        ? 'bg-indigo-600 text-white shadow-sm'
-                        : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                        ? 'bg-brand-navy dark:bg-brand-blue text-white'
+                        : 'bg-brand-bg dark:bg-dark-subtle border border-brand-border dark:border-dark-border text-brand-text dark:text-dark-text'
                     }`}
                   >
                     {p}
@@ -346,9 +366,9 @@ export const TripPlannerPage: React.FC = () => {
 
             {/* Interests Chips */}
             <div className="space-y-1.5">
-              <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
+              <span className="text-xs font-bold text-brand-text dark:text-dark-text block">
                 Interests & Activities
-              </label>
+              </span>
               <div className="flex flex-wrap gap-1.5">
                 {interestOptions.map((item) => {
                   const isSel = selectedInterests.includes(item);
@@ -357,10 +377,10 @@ export const TripPlannerPage: React.FC = () => {
                       key={item}
                       type="button"
                       onClick={() => handleInterestToggle(item)}
-                      className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold capitalize transition-all ${
+                      className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold capitalize transition-colors cursor-pointer border ${
                         isSel
-                          ? 'bg-blue-100 dark:bg-blue-900/60 text-blue-700 dark:text-blue-300 border border-blue-300 dark:border-blue-700'
-                          : 'bg-slate-100 dark:bg-slate-800 text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
+                          ? 'bg-blue-50 dark:bg-blue-950/60 text-brand-blue dark:text-blue-300 border-brand-blue/50'
+                          : 'bg-brand-bg dark:bg-dark-subtle text-brand-muted dark:text-dark-muted border-brand-border dark:border-dark-border hover:text-brand-text dark:hover:text-dark-text'
                       }`}
                     >
                       {item}
@@ -371,9 +391,10 @@ export const TripPlannerPage: React.FC = () => {
             </div>
 
             <button
+              type="button"
               onClick={handleGeneratePlan}
               disabled={isGenerating}
-              className="w-full py-3 rounded-2xl bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-xs shadow-lg shadow-blue-600/30 active:scale-95 transition-all flex items-center justify-center gap-2"
+              className="w-full py-3 min-h-[44px] rounded-xl bg-brand-blue hover:bg-blue-700 disabled:opacity-60 text-white font-bold text-xs transition-colors flex items-center justify-center gap-2 cursor-pointer"
             >
               {isGenerating ? (
                 <>
@@ -383,7 +404,7 @@ export const TripPlannerPage: React.FC = () => {
               ) : (
                 <>
                   <Sparkles className="w-4 h-4" />
-                  <span>Regenerate Itinerary</span>
+                  <span>{itinerary ? 'Regenerate Itinerary' : 'Generate Itinerary'}</span>
                 </>
               )}
             </button>
@@ -392,37 +413,42 @@ export const TripPlannerPage: React.FC = () => {
 
         {/* Generated Schedule & Interactive View (Right) */}
         <div className="lg:col-span-8 space-y-6">
-          {/* Plan Header Card */}
+          {isGenerating && !itinerary && (
+            <div className="p-8 rounded-2xl bg-brand-surface dark:bg-dark-card border border-brand-border dark:border-dark-border text-center space-y-2 text-xs text-brand-muted dark:text-dark-muted">
+              <RefreshCw className="w-6 h-6 animate-spin text-brand-blue mx-auto" />
+              <p className="font-semibold text-brand-text dark:text-dark-text">Generating personalized itinerary...</p>
+            </div>
+          )}
+
           {itinerary && (
-            <div className="p-6 rounded-3xl bg-white dark:bg-navy-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-4">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-4">
+            <div className="p-5 sm:p-6 rounded-2xl bg-brand-surface dark:bg-dark-card border border-brand-border dark:border-dark-border shadow-xs space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-brand-border dark:border-dark-border pb-4">
                 <div>
-                  <span className="text-xs font-bold text-teal-600 dark:text-teal-400">
+                  <span className="text-xs font-bold text-teal-700 dark:text-brand-teal">
                     {itinerary.recommended_duration_days || 3} Days Recommended
                   </span>
-                  <h2 className="text-xl font-extrabold text-navy-900 dark:text-white">
+                  <h2 className="text-xl font-extrabold text-brand-text dark:text-dark-text">
                     {itinerary.title}
                   </h2>
                 </div>
-                <div className="text-right">
-                  <span className="text-xs text-slate-500 block">Estimated Cost</span>
-                  <span className="text-lg font-extrabold text-blue-600 dark:text-blue-400">
+                <div className="sm:text-right">
+                  <span className="text-xs text-brand-muted dark:text-dark-muted block">Estimated Cost</span>
+                  <span className="text-lg font-extrabold text-brand-blue dark:text-blue-400">
                     ₹{itinerary.estimated_total_cost?.toLocaleString()}
                   </span>
                 </div>
               </div>
 
-              {/* Highlights pills */}
               {itinerary.trip_highlights && (
-                <div className="space-y-1.5">
-                  <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">
+                <div className="space-y-2">
+                  <span className="text-xs font-bold text-brand-muted dark:text-dark-muted uppercase tracking-wider">
                     Curated Highlights
                   </span>
                   <div className="flex flex-wrap gap-2">
                     {itinerary.trip_highlights.map((h: string, idx: number) => (
                       <span
                         key={idx}
-                        className="px-3 py-1 rounded-xl text-xs bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-medium"
+                        className="px-3 py-1 rounded-lg text-xs bg-brand-bg dark:bg-dark-subtle border border-brand-border dark:border-dark-border text-brand-text dark:text-dark-text font-medium"
                       >
                         ✓ {h}
                       </span>
@@ -435,12 +461,12 @@ export const TripPlannerPage: React.FC = () => {
 
           {/* Interactive Map of Current Day */}
           <div className="space-y-2">
-            <div className="flex items-center justify-between text-xs">
-              <span className="font-bold text-navy-900 dark:text-white flex items-center gap-1.5">
-                <MapPin className="w-3.5 h-3.5 text-blue-600" />
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="font-bold text-brand-text dark:text-dark-text flex items-center gap-1.5">
+                <MapPin className="w-3.5 h-3.5 text-brand-blue dark:text-blue-400" />
                 <span>Day {expandedDay} Route Visualizer & Map Pins</span>
               </span>
-              <span className="text-slate-500">{mapMarkers.length} Sights Plotted</span>
+              <span className="text-brand-muted dark:text-dark-muted">{mapMarkers.length} Sights Plotted</span>
             </div>
             <MapViewer
               center={mapCenter}
@@ -451,106 +477,113 @@ export const TripPlannerPage: React.FC = () => {
           </div>
 
           {/* Day-by-Day Accordion Schedule */}
-          <div className="space-y-3">
-            <h3 className="text-base font-extrabold text-navy-900 dark:text-white">
-              Day-by-Day Timeline
-            </h3>
+          {itinerary?.days && (
+            <div className="space-y-3">
+              <h3 className="text-base font-extrabold text-brand-text dark:text-dark-text">
+                Day-by-Day Timeline
+              </h3>
 
-            {itinerary?.days?.map((day: any) => {
-              const isExpanded = expandedDay === day.day_number;
-              return (
-                <div
-                  key={day.day_number}
-                  className="rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-navy-900 overflow-hidden shadow-sm transition-all"
-                >
-                  <button
-                    onClick={() => setExpandedDay(isExpanded ? 0 : day.day_number)}
-                    className="w-full px-6 py-4 flex items-center justify-between text-left hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors"
+              {itinerary.days.map((day: any) => {
+                const isExpanded = expandedDay === day.day_number;
+                return (
+                  <div
+                    key={day.day_number}
+                    className="rounded-2xl border border-brand-border dark:border-dark-border bg-brand-surface dark:bg-dark-card overflow-hidden"
                   >
-                    <div className="space-y-0.5">
-                      <div className="flex items-center gap-2">
-                        <span className="px-2 py-0.5 rounded-lg text-xs font-extrabold bg-blue-600 text-white">
-                          Day {day.day_number}
-                        </span>
-                        <h4 className="font-bold text-sm text-navy-900 dark:text-white">
-                          {day.theme}
-                        </h4>
-                      </div>
-                      <p className="text-xs text-slate-500 dark:text-slate-400">
-                        {day.summary}
-                      </p>
-                    </div>
-                    {isExpanded ? (
-                      <ChevronUp className="w-5 h-5 text-slate-400" />
-                    ) : (
-                      <ChevronDown className="w-5 h-5 text-slate-400" />
-                    )}
-                  </button>
-
-                  {isExpanded && (
-                    <div className="px-6 pb-6 pt-2 border-t border-slate-100 dark:border-slate-800/80 space-y-4">
-                      {day.activities?.map((act: any, aIdx: number) => (
-                        <div
-                          key={aIdx}
-                          className="p-4 rounded-2xl bg-slate-50 dark:bg-navy-950/50 border border-slate-200 dark:border-slate-800 space-y-1.5"
-                        >
-                          <div className="flex items-center justify-between">
-                            <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
-                              {act.time_slot}
-                            </span>
-                            <span className="text-xs font-bold text-blue-600 dark:text-blue-400">
-                              ₹{act.estimated_cost}
-                            </span>
-                          </div>
-                          <h5 className="font-bold text-sm text-navy-900 dark:text-white">
-                            {act.title}
-                          </h5>
-                          <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                            {act.description}
-                          </p>
-                          <div className="flex items-center gap-3 text-[11px] text-slate-500 dark:text-slate-400 pt-1">
-                            <span className="flex items-center gap-1">
-                              <MapPin className="w-3 h-3 text-red-500" /> {act.location_name}
-                            </span>
-                            <span>• {act.duration_hours || 2} hrs duration</span>
-                          </div>
+                    <button
+                      type="button"
+                      onClick={() => setExpandedDay(isExpanded ? 0 : day.day_number)}
+                      aria-expanded={isExpanded}
+                      className="w-full px-4 sm:px-6 py-4 flex items-center justify-between gap-3 text-left hover:bg-brand-bg dark:hover:bg-dark-subtle transition-colors cursor-pointer"
+                    >
+                      <div className="space-y-0.5 min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="px-2 py-0.5 rounded-md text-xs font-extrabold bg-brand-blue text-white shrink-0">
+                            Day {day.day_number}
+                          </span>
+                          <h4 className="font-bold text-sm text-brand-text dark:text-dark-text">
+                            {day.theme}
+                          </h4>
                         </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
+                        <p className="text-xs text-brand-muted dark:text-dark-muted">
+                          {day.summary}
+                        </p>
+                      </div>
+                      {isExpanded ? (
+                        <ChevronUp className="w-5 h-5 text-brand-muted dark:text-dark-muted shrink-0" />
+                      ) : (
+                        <ChevronDown className="w-5 h-5 text-brand-muted dark:text-dark-muted shrink-0" />
+                      )}
+                    </button>
 
-          {/* AI Itinerary Modifier (Feature 10) */}
-          <div className="p-5 rounded-3xl bg-gradient-to-r from-blue-50/50 via-teal-50/30 to-blue-50/50 dark:from-navy-900 dark:via-blue-950/30 dark:to-navy-900 border border-blue-200 dark:border-blue-900 space-y-3">
-            <div className="flex items-center gap-2 text-xs font-bold text-blue-900 dark:text-blue-300">
-              <Sparkles className="w-4 h-4 text-teal-500 animate-pulse" />
-              <span>AI Itinerary Modification (Natural Language)</span>
+                    {isExpanded && (
+                      <div className="px-4 sm:px-6 pb-5 pt-3 border-t border-brand-border dark:border-dark-border space-y-3">
+                        {day.activities?.map((act: any, aIdx: number) => (
+                          <div
+                            key={aIdx}
+                            className="p-4 rounded-xl bg-brand-bg dark:bg-dark-subtle border border-brand-border dark:border-dark-border space-y-1.5"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="px-2 py-0.5 rounded text-[11px] font-bold bg-brand-surface dark:bg-dark-card border border-brand-border dark:border-dark-border text-brand-text dark:text-dark-text">
+                                {act.time_slot}
+                              </span>
+                              <span className="text-xs font-bold text-brand-blue dark:text-blue-400">
+                                ₹{act.estimated_cost}
+                              </span>
+                            </div>
+                            <h5 className="font-bold text-sm text-brand-text dark:text-dark-text">
+                              {act.title}
+                            </h5>
+                            <p className="text-xs text-brand-muted dark:text-dark-muted leading-relaxed">
+                              {act.description}
+                            </p>
+                            <div className="flex flex-wrap items-center gap-3 text-[11px] text-brand-muted dark:text-dark-muted pt-1">
+                              <span className="flex items-center gap-1">
+                                <MapPin className="w-3 h-3 text-red-500" /> {act.location_name}
+                              </span>
+                              <span>• {act.duration_hours || 2} hrs duration</span>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
             </div>
-            <p className="text-xs text-slate-600 dark:text-slate-400">
-              Tell TravelMate AI how you'd like to adjust this trip (e.g., "Add pure vegetarian street food dinner in Day 2", "Reduce total budget by 20%", "Make Day 1 more relaxing").
-            </p>
+          )}
 
-            <form onSubmit={handleModifyPlan} className="flex gap-2">
-              <input
-                type="text"
-                value={modificationPrompt}
-                onChange={(e) => setModificationPrompt(e.target.value)}
-                placeholder="Type your adjustment instruction..."
-                className="flex-1 px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-navy-950 text-navy-900 dark:text-white text-xs outline-none focus:ring-2 focus:ring-blue-500"
-              />
-              <button
-                type="submit"
-                disabled={isModifying}
-                className="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs shadow-md shadow-blue-600/25 active:scale-95 transition-all flex items-center gap-1.5"
-              >
-                {isModifying ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
-                <span>Apply</span>
-              </button>
-            </form>
-          </div>
+          {/* AI Itinerary Modifier */}
+          {itinerary && (
+            <div className="p-5 rounded-2xl bg-brand-surface dark:bg-dark-card border border-brand-border dark:border-dark-border space-y-3">
+              <div className="flex items-center gap-2 text-xs font-bold text-brand-blue dark:text-blue-400">
+                <Sparkles className="w-4 h-4 text-brand-teal" />
+                <span>AI Itinerary Modification (Natural Language)</span>
+              </div>
+              <p className="text-xs text-brand-muted dark:text-dark-muted">
+                Tell TravelMate AI how you'd like to adjust this trip (e.g., "Add pure vegetarian street food dinner in Day 2" or "Make Day 1 more relaxing").
+              </p>
+
+              <form onSubmit={handleModifyPlan} className="flex flex-col sm:flex-row gap-2">
+                <input
+                  type="text"
+                  value={modificationPrompt}
+                  onChange={(e) => setModificationPrompt(e.target.value)}
+                  placeholder="Type your adjustment instruction..."
+                  aria-label="Itinerary modification instruction"
+                  className="flex-1 px-4 py-2.5 min-h-[42px] text-xs tm-input"
+                />
+                <button
+                  type="submit"
+                  disabled={isModifying}
+                  className="px-5 py-2.5 min-h-[42px] rounded-xl bg-brand-blue hover:bg-blue-700 disabled:opacity-60 text-white font-bold text-xs transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  {isModifying ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
+                  <span>Apply</span>
+                </button>
+              </form>
+            </div>
+          )}
         </div>
       </div>
     </div>

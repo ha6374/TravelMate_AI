@@ -53,7 +53,7 @@ export const App: React.FC = () => {
   return (
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
-        <div className="min-h-screen flex flex-col bg-[#F7F9FC] dark:bg-[#0A0F1D] text-[#10243A] dark:text-slate-100 transition-colors">
+        <div className="min-h-screen flex flex-col bg-brand-bg dark:bg-dark-bg text-brand-text dark:text-dark-text transition-colors">
           <Navbar />
           
           <main className="flex-1">

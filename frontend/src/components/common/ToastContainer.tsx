@@ -8,7 +8,10 @@ export const ToastContainer: React.FC = () => {
   if (toasts.length === 0) return null;
 
   return (
-    <div className="fixed bottom-5 right-5 z-50 flex flex-col gap-2.5 max-w-sm w-full pointer-events-none">
+    <div
+      aria-live="polite"
+      className="fixed bottom-4 left-4 right-4 sm:left-auto sm:right-5 z-50 flex flex-col gap-2.5 sm:max-w-sm sm:w-full pointer-events-none"
+    >
       {toasts.map((t) => {
         const Icon =
           t.type === 'success'
@@ -21,35 +24,37 @@ export const ToastContainer: React.FC = () => {
 
         const borderBg =
           t.type === 'success'
-            ? 'border-emerald-500 bg-emerald-50 dark:bg-emerald-950/80 text-emerald-900 dark:text-emerald-100'
+            ? 'border-emerald-500 bg-brand-surface dark:bg-dark-card text-brand-text dark:text-dark-text'
             : t.type === 'error'
-            ? 'border-red-500 bg-red-50 dark:bg-red-950/80 text-red-900 dark:text-red-100'
+            ? 'border-red-500 bg-brand-surface dark:bg-dark-card text-brand-text dark:text-dark-text'
             : t.type === 'warning'
-            ? 'border-amber-500 bg-amber-50 dark:bg-amber-950/80 text-amber-900 dark:text-amber-100'
-            : 'border-blue-500 bg-blue-50 dark:bg-blue-950/80 text-blue-900 dark:text-blue-100';
+            ? 'border-amber-500 bg-brand-surface dark:bg-dark-card text-brand-text dark:text-dark-text'
+            : 'border-brand-blue bg-brand-surface dark:bg-dark-card text-brand-text dark:text-dark-text';
 
         const iconColor =
           t.type === 'success'
-            ? 'text-emerald-600'
+            ? 'text-emerald-600 dark:text-emerald-400'
             : t.type === 'error'
-            ? 'text-red-600'
+            ? 'text-red-600 dark:text-red-400'
             : t.type === 'warning'
-            ? 'text-amber-600'
-            : 'text-blue-600';
+            ? 'text-amber-600 dark:text-amber-400'
+            : 'text-brand-blue dark:text-blue-400';
 
         return (
           <div
             key={t.id}
-            className={`pointer-events-auto flex items-start gap-3 p-4 rounded-2xl shadow-xl border backdrop-blur-md transition-all animate-slide-up ${borderBg}`}
+            className={`pointer-events-auto flex items-start gap-3 p-4 rounded-xl shadow-lg border-l-4 border border-brand-border dark:border-dark-border transition-all animate-slide-up ${borderBg}`}
           >
             <Icon className={`w-5 h-5 shrink-0 mt-0.5 ${iconColor}`} />
-            <div className="flex-1">
+            <div className="flex-1 min-w-0">
               {t.title && <h5 className="font-bold text-xs">{t.title}</h5>}
-              <p className="text-xs leading-relaxed opacity-95">{t.message}</p>
+              <p className="text-xs leading-relaxed text-brand-muted dark:text-dark-muted">{t.message}</p>
             </div>
             <button
+              type="button"
+              aria-label="Dismiss notification"
               onClick={() => removeToast(t.id)}
-              className="text-slate-400 hover:text-slate-600 dark:hover:text-white p-1 rounded"
+              className="text-brand-muted hover:text-brand-text dark:text-dark-muted dark:hover:text-dark-text p-1.5 rounded-lg cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>

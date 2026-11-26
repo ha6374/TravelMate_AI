@@ -4,9 +4,11 @@ export interface User {
   full_name: string;
   phone?: string;
   role: string;
+  is_active?: boolean;
   is_verified?: boolean;
   is_phone_verified?: boolean;
   avatar_url?: string;
+  created_at?: string;
   preference?: UserPreference;
 }
 
@@ -77,6 +79,7 @@ export interface TripPlanRequest {
 
 export interface ChatMessage {
   id?: number;
+  conversation_id?: number;
   role: 'user' | 'assistant' | 'system';
   content: string;
   language?: string;
@@ -91,9 +94,12 @@ export interface ChatMessage {
 
 export interface Conversation {
   id: number;
+  user_id?: number;
   title: string;
   language: string;
+  context_type?: string;
   messages: ChatMessage[];
+  created_at?: string;
   updated_at: string;
 }
 

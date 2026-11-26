@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useSearchParams, useNavigate, Link } from 'react-router-dom';
-import { Smartphone, ShieldCheck, ArrowRight, RefreshCw, AlertCircle, ArrowLeft } from 'lucide-react';
+import { Smartphone, ShieldCheck, RefreshCw, AlertCircle, ArrowLeft } from 'lucide-react';
 import { api } from '../services/api';
 import { useUIStore } from '../store/uiStore';
 
@@ -17,7 +17,6 @@ export const OTPVerificationPage: React.FC = () => {
   const [error, setError] = useState('');
   const [cooldown, setCooldown] = useState(60);
 
-  // Countdown timer for resending OTP
   useEffect(() => {
     if (cooldown <= 0) return;
     const timer = setInterval(() => {
@@ -79,10 +78,6 @@ export const OTPVerificationPage: React.FC = () => {
         title: 'New OTP Dispatched',
         message: 'A fresh 6-digit code has been sent via SMS.',
       });
-      if (res.dev_info?.otp) {
-        // Show dev hint in development
-        console.log('[DEV MODE OTP]:', res.dev_info.otp);
-      }
     } catch (err: any) {
       setError(err?.response?.data?.detail || 'Could not resend OTP. Please wait.');
     } finally {
@@ -91,25 +86,25 @@ export const OTPVerificationPage: React.FC = () => {
   };
 
   return (
-    <div className="min-h-[85vh] flex items-center justify-center px-4 py-12">
-      <div className="w-full max-w-md bg-white dark:bg-navy-900 rounded-3xl shadow-xl border border-slate-200 dark:border-slate-800 p-8 space-y-6">
+    <div className="min-h-[82vh] flex items-center justify-center px-3 sm:px-4 py-8 sm:py-12">
+      <div className="w-full max-w-md bg-brand-surface dark:bg-dark-card rounded-2xl shadow-sm border border-brand-border dark:border-dark-border p-5 sm:p-8 space-y-6">
         <div className="text-center space-y-2">
-          <div className="w-14 h-14 rounded-2xl bg-gradient-to-tr from-teal-500 to-blue-600 flex items-center justify-center text-white mx-auto shadow-lg shadow-teal-500/30">
-            <Smartphone className="w-8 h-8" />
+          <div className="w-12 h-12 rounded-xl bg-teal-50 dark:bg-teal-950/50 border border-teal-200 dark:border-teal-800 flex items-center justify-center text-teal-700 dark:text-brand-teal mx-auto">
+            <Smartphone className="w-7 h-7" />
           </div>
-          <h2 className="text-2xl font-extrabold text-navy-900 dark:text-white">
+          <h1 className="text-2xl font-extrabold text-brand-text dark:text-dark-text">
             Verify Mobile OTP
-          </h2>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
+          </h1>
+          <p className="text-xs text-brand-muted dark:text-dark-muted">
             Enter the 6-digit passcode dispatched to{' '}
-            <span className="font-bold text-navy-900 dark:text-white">
+            <span className="font-bold text-brand-text dark:text-dark-text">
               {phone || 'your phone number'}
             </span>
           </p>
         </div>
 
         {error && (
-          <div className="p-3.5 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800 text-red-700 dark:text-red-300 text-xs flex items-start gap-2">
+          <div role="alert" className="p-3.5 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800 text-red-700 dark:text-red-300 text-xs flex items-start gap-2">
             <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
             <span>{error}</span>
           </div>
@@ -118,37 +113,38 @@ export const OTPVerificationPage: React.FC = () => {
         <form onSubmit={handleSubmit} className="space-y-4">
           {!phoneParam && (
             <div className="space-y-1.5">
-              <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
+              <label htmlFor="otp-phone" className="text-xs font-bold text-brand-text dark:text-dark-text">
                 Registered Phone Number
               </label>
               <input
+                id="otp-phone"
                 type="tel"
                 required
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
                 placeholder="+919876543210"
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-navy-950 text-navy-900 dark:text-white text-xs outline-none focus:ring-2 focus:ring-teal-500"
+                className="w-full px-3.5 py-2.5 min-h-[44px] text-sm sm:text-xs tm-input"
               />
             </div>
           )}
 
           <div className="space-y-2">
-            <label className="text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center justify-between">
+            <label htmlFor="otp-code" className="text-xs font-bold text-brand-text dark:text-dark-text flex items-center justify-between gap-2">
               <span>6-Digit Verification Code</span>
-              <span className="text-[10px] text-slate-400">Expires in 5 mins</span>
+              <span className="text-[11px] text-brand-muted dark:text-dark-muted">Expires in 5 mins</span>
             </label>
-            <div className="relative">
-              <input
-                type="text"
-                required
-                maxLength={6}
-                value={otp}
-                onChange={(e) => setOtp(e.target.value.replace(/\D/g, ''))}
-                placeholder="• • • • • •"
-                className="w-full text-center tracking-[1em] font-mono text-2xl py-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-navy-950 text-navy-900 dark:text-white focus:ring-2 focus:ring-teal-500 outline-none"
-              />
-            </div>
-            <p className="text-[10px] text-slate-400 text-center">
+            <input
+              id="otp-code"
+              type="text"
+              inputMode="numeric"
+              required
+              maxLength={6}
+              value={otp}
+              onChange={(e) => setOtp(e.target.value.replace(/\D/g, ''))}
+              placeholder="• • • • • •"
+              className="w-full text-center tracking-[0.45em] sm:tracking-[0.8em] font-mono text-xl sm:text-2xl py-3 px-2 tm-input"
+            />
+            <p className="text-[11px] text-brand-muted dark:text-dark-muted text-center">
               Maximum 5 verification attempts allowed.
             </p>
           </div>
@@ -156,7 +152,7 @@ export const OTPVerificationPage: React.FC = () => {
           <button
             type="submit"
             disabled={loading || otp.length !== 6}
-            className="w-full py-3 rounded-xl bg-teal-600 hover:bg-teal-700 disabled:opacity-60 text-white font-bold text-xs shadow-lg shadow-teal-600/25 active:scale-95 transition-all flex items-center justify-center gap-2 cursor-pointer"
+            className="w-full py-3 min-h-[44px] rounded-xl bg-teal-600 hover:bg-teal-700 disabled:opacity-60 text-white font-bold text-xs transition-colors flex items-center justify-center gap-2 cursor-pointer"
           >
             <ShieldCheck className="w-4 h-4" />
             <span>{loading ? 'Verifying Code...' : 'Confirm OTP & Proceed'}</span>
@@ -164,17 +160,17 @@ export const OTPVerificationPage: React.FC = () => {
         </form>
 
         {/* Resend Cooldown Section */}
-        <div className="pt-2 border-t border-slate-200 dark:border-slate-800 text-center space-y-2">
+        <div className="pt-3 border-t border-brand-border dark:border-dark-border text-center space-y-2.5">
           {cooldown > 0 ? (
-            <p className="text-xs text-slate-400">
-              Resend OTP in <span className="font-mono font-bold text-teal-600">{cooldown}s</span>
+            <p className="text-xs text-brand-muted dark:text-dark-muted">
+              Resend OTP in <span className="font-mono font-bold text-teal-700 dark:text-brand-teal">{cooldown}s</span>
             </p>
           ) : (
             <button
               type="button"
               onClick={handleResendOTP}
               disabled={resending}
-              className="text-xs text-teal-600 dark:text-teal-400 font-bold hover:underline flex items-center justify-center gap-1.5 mx-auto cursor-pointer"
+              className="text-xs text-teal-700 dark:text-brand-teal font-bold hover:underline flex items-center justify-center gap-1.5 mx-auto cursor-pointer"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${resending ? 'animate-spin' : ''}`} />
               <span>{resending ? 'Sending...' : 'Resend 6-Digit OTP'}</span>
@@ -184,7 +180,7 @@ export const OTPVerificationPage: React.FC = () => {
           <div>
             <Link
               to="/forgot-password"
-              className="inline-flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 font-semibold"
+              className="inline-flex items-center gap-1.5 text-xs text-brand-muted dark:text-dark-muted hover:text-brand-blue dark:hover:text-blue-400 font-semibold"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
               <span>Change Recovery Method</span>

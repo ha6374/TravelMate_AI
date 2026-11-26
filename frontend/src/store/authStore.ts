@@ -2,9 +2,13 @@ import { create } from 'zustand';
 import { User } from '../types';
 import { api } from '../services/api';
 
+const ACCESS_TOKEN_KEY = 'travelmate_token';
+const REFRESH_TOKEN_KEY = 'travelmate_refresh_token';
+
 interface AuthState {
   user: User | null;
   token: string | null;
+  refreshToken: string | null;
   isAuthenticated: boolean;
   isLoading: boolean;
   login: (identifier: string, password: string, rememberMe?: boolean) => Promise<{ success: boolean; error?: string }>;
@@ -19,21 +23,41 @@ interface AuthState {
   logout: () => Promise<void>;
   loadUser: () => Promise<void>;
   updateUser: (user: Partial<User>) => void;
+  clearAuth: () => void;
 }
 
 export const useAuthStore = create<AuthState>((set, get) => ({
   user: null,
-  token: localStorage.getItem('travelmate_token'),
-  isAuthenticated: !!localStorage.getItem('travelmate_token'),
+  token: localStorage.getItem(ACCESS_TOKEN_KEY),
+  refreshToken: localStorage.getItem(REFRESH_TOKEN_KEY),
+  isAuthenticated: !!(localStorage.getItem(ACCESS_TOKEN_KEY) || localStorage.getItem(REFRESH_TOKEN_KEY)),
   isLoading: false,
+
+  clearAuth: () => {
+    localStorage.removeItem(ACCESS_TOKEN_KEY);
+    localStorage.removeItem(REFRESH_TOKEN_KEY);
+    set({
+      user: null,
+      token: null,
+      refreshToken: null,
+      isAuthenticated: false,
+      isLoading: false,
+    });
+  },
 
   login: async (identifier, password, rememberMe = false) => {
     set({ isLoading: true });
     try {
       const data = await api.login(identifier, password, rememberMe);
-      localStorage.setItem('travelmate_token', data.access_token);
+      localStorage.setItem(ACCESS_TOKEN_KEY, data.access_token);
+      if (data.refresh_token) {
+        localStorage.setItem(REFRESH_TOKEN_KEY, data.refresh_token);
+      } else {
+        localStorage.removeItem(REFRESH_TOKEN_KEY);
+      }
       set({
         token: data.access_token,
+        refreshToken: data.refresh_token || null,
         user: data.user,
         isAuthenticated: true,
         isLoading: false,
@@ -68,25 +92,45 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     try {
       await api.logout();
     } catch (e) {
-      // Continue cleanup
+      // Continue local cleanup even if backend session already expired
     } finally {
-      localStorage.removeItem('travelmate_token');
-      set({ user: null, token: null, isAuthenticated: false });
+      get().clearAuth();
     }
   },
 
   loadUser: async () => {
-    const token = localStorage.getItem('travelmate_token');
-    if (!token) {
-      set({ user: null, token: null, isAuthenticated: false });
+    const token = localStorage.getItem(ACCESS_TOKEN_KEY);
+    const refreshToken = localStorage.getItem(REFRESH_TOKEN_KEY);
+    if (!token && !refreshToken) {
+      get().clearAuth();
       return;
     }
+
     try {
+      if (!token && refreshToken && typeof api.refreshToken === 'function') {
+        const refData = await api.refreshToken(refreshToken);
+        localStorage.setItem(ACCESS_TOKEN_KEY, refData.access_token);
+        if (refData.refresh_token) {
+          localStorage.setItem(REFRESH_TOKEN_KEY, refData.refresh_token);
+        }
+        set({
+          token: refData.access_token,
+          refreshToken: refData.refresh_token || refreshToken,
+          user: refData.user || null,
+          isAuthenticated: true,
+        });
+        if (refData.user) return;
+      }
+
       const user = await api.getMe();
-      set({ user, isAuthenticated: true });
+      set({
+        user,
+        token: localStorage.getItem(ACCESS_TOKEN_KEY),
+        refreshToken: localStorage.getItem(REFRESH_TOKEN_KEY),
+        isAuthenticated: true,
+      });
     } catch (e) {
-      localStorage.removeItem('travelmate_token');
-      set({ user: null, token: null, isAuthenticated: false });
+      get().clearAuth();
     }
   },
 
@@ -97,3 +141,31 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     }
   },
 }));
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('travelmate:auth-refreshed', (event: Event) => {
+    const customEvent = event as CustomEvent<{
+      access_token: string;
+      refresh_token?: string | null;
+      user?: User;
+    }>;
+    const { access_token, refresh_token, user } = customEvent.detail || {};
+    if (!access_token) return;
+    useAuthStore.setState((state) => ({
+      token: access_token,
+      refreshToken: refresh_token ?? state.refreshToken,
+      user: user ?? state.user,
+      isAuthenticated: true,
+    }));
+  });
+
+  window.addEventListener('travelmate:auth-cleared', () => {
+    useAuthStore.setState({
+      user: null,
+      token: null,
+      refreshToken: null,
+      isAuthenticated: false,
+      isLoading: false,
+    });
+  });
+}

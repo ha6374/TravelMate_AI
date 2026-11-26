@@ -2,17 +2,10 @@ import React, { useState, useEffect } from 'react';
 import {
   Navigation,
   Compass,
-  AlertTriangle,
-  MapPin,
-  Clock,
-  Layers,
   Sparkles,
-  Zap,
-  Route,
   ArrowRight,
-  ShieldCheck,
-  CheckCircle2,
-  Volume2
+  Volume2,
+  Activity
 } from 'lucide-react';
 import { MapViewer, MarkerPoint } from '../components/common/MapViewer';
 import { useUIStore } from '../store/uiStore';
@@ -22,7 +15,7 @@ export const LiveTravelPage: React.FC = () => {
   const { currentLocation, setCurrentLocation, addToast } = useUIStore();
   const [isTracking, setIsTracking] = useState(false);
   const [selectedRoute, setSelectedRoute] = useState<'primary' | 'alternative'>('primary');
-  const [trafficLevel, setTrafficLevel] = useState<'flowing' | 'moderate' | 'heavy'>('moderate');
+  const [trafficLevel] = useState<'flowing' | 'moderate' | 'heavy'>('moderate');
   const [etaMinutes, setEtaMinutes] = useState(24);
   const [distanceKm, setDistanceKm] = useState(14.8);
   const [currentStepIndex, setCurrentStepIndex] = useState(0);
@@ -35,7 +28,6 @@ export const LiveTravelPage: React.FC = () => {
     { instruction: 'Arrive at Destination: Amber Palace & Fort West Gate', distance: '900 m', time: '1 min' },
   ];
 
-  // Simulated GPS tracking
   useEffect(() => {
     let watchId: number | null = null;
     if (isTracking && navigator.geolocation) {
@@ -101,8 +93,6 @@ export const LiveTravelPage: React.FC = () => {
       setCurrentStepIndex(nextIdx);
       setDistanceKm((prev) => Math.max(0.9, Math.round((prev - 3.2) * 10) / 10));
       setEtaMinutes((prev) => Math.max(4, prev - 5));
-
-      // Voice prompt next instruction
       speechService.speak(navigationSteps[nextIdx].instruction);
     }
   };
@@ -126,7 +116,7 @@ export const LiveTravelPage: React.FC = () => {
     },
     {
       id: 'poi-near',
-      title: 'Bikanervala Pure Veg (Nearby POI)',
+      title: 'Bikanervala Pure Veg',
       latitude: currentCoords.latitude + 0.012,
       longitude: currentCoords.longitude + 0.009,
       isVegetarian: true,
@@ -135,28 +125,29 @@ export const LiveTravelPage: React.FC = () => {
   ];
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-6">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300 text-xs font-bold mb-2">
+        <div className="space-y-1">
+          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-teal-50 dark:bg-teal-950/60 border border-teal-200 dark:border-teal-800 text-teal-700 dark:text-brand-teal text-xs font-bold">
             <Navigation className="w-3.5 h-3.5" />
-            <span>Module 2 — Real-Time Travel & Route Navigation</span>
+            <span>Real-Time Travel & Route Navigation</span>
           </div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold text-navy-900 dark:text-white">
+          <h1 className="text-2xl sm:text-3xl font-extrabold text-brand-text dark:text-dark-text">
             Live Route Navigation & Traffic Tracking
           </h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
+          <p className="text-xs sm:text-sm text-brand-muted dark:text-dark-muted">
             Satellite GPS synchronization, real-time traffic monitoring, alternative paths, and turn-by-turn guidance.
           </p>
         </div>
 
         <button
+          type="button"
           onClick={toggleTracking}
-          className={`px-5 py-2.5 rounded-2xl font-bold text-xs shadow-md transition-all flex items-center gap-2 ${
+          className={`self-start sm:self-auto px-5 py-2.5 min-h-[44px] rounded-xl font-bold text-xs transition-colors flex items-center gap-2 cursor-pointer ${
             isTracking
-              ? 'bg-rose-600 hover:bg-rose-700 text-white shadow-rose-600/30 animate-pulse'
-              : 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-emerald-600/30'
+              ? 'bg-red-600 hover:bg-red-700 text-white'
+              : 'bg-teal-600 hover:bg-teal-700 text-white'
           }`}
         >
           <Compass className="w-4 h-4" />
@@ -165,21 +156,21 @@ export const LiveTravelPage: React.FC = () => {
       </div>
 
       {/* Main Navigation Cockpit */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-        {/* Navigation Step Card & Telemetry (Left) */}
-        <div className="lg:col-span-4 space-y-5">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        {/* Left: Maneuver & Telemetry */}
+        <div className="lg:col-span-5 xl:col-span-4 space-y-5">
           {/* Turn-by-Turn Card */}
-          <div className="p-6 rounded-3xl bg-navy-900 text-white shadow-xl border border-navy-800 space-y-4">
-            <div className="flex items-center justify-between text-xs text-slate-400">
-              <span className="flex items-center gap-1.5 font-bold text-teal-400 uppercase tracking-wider">
+          <div className="p-5 sm:p-6 rounded-2xl bg-brand-navy text-white border border-dark-border space-y-4">
+            <div className="flex items-center justify-between text-xs text-slate-300">
+              <span className="flex items-center gap-1.5 font-bold text-brand-teal uppercase tracking-wider">
                 <Navigation className="w-4 h-4" />
                 <span>Next Maneuver</span>
               </span>
               <span>Step {currentStepIndex + 1} of {navigationSteps.length}</span>
             </div>
 
-            <div className="space-y-1">
-              <span className="text-3xl font-extrabold text-white">
+            <div className="space-y-1.5">
+              <span className="text-3xl font-extrabold text-white block">
                 {navigationSteps[currentStepIndex].distance}
               </span>
               <p className="text-sm font-semibold text-slate-200 leading-snug">
@@ -187,18 +178,21 @@ export const LiveTravelPage: React.FC = () => {
               </p>
             </div>
 
-            <div className="pt-2 flex items-center justify-between border-t border-navy-800">
+            <div className="pt-3 flex items-center justify-between border-t border-white/15">
               <button
+                type="button"
                 onClick={() => speechService.speak(navigationSteps[currentStepIndex].instruction)}
-                className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-slate-200 transition-colors"
+                aria-label="Voice Readout"
+                className="p-2.5 min-w-[40px] min-h-[40px] rounded-xl bg-white/10 hover:bg-white/20 text-white transition-colors cursor-pointer"
                 title="Voice Readout"
               >
                 <Volume2 className="w-4 h-4" />
               </button>
               <button
+                type="button"
                 onClick={handleNextStep}
                 disabled={currentStepIndex >= navigationSteps.length - 1}
-                className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold transition-all flex items-center gap-1.5"
+                className="px-4 py-2 min-h-[40px] rounded-xl bg-brand-blue hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-bold transition-colors flex items-center gap-1.5 cursor-pointer"
               >
                 <span>Advance Step</span>
                 <ArrowRight className="w-3.5 h-3.5" />
@@ -206,54 +200,54 @@ export const LiveTravelPage: React.FC = () => {
             </div>
           </div>
 
-          {/* Telemetry Dashboard: ETA, Distance, Traffic */}
-          <div className="p-6 rounded-3xl bg-white dark:bg-navy-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-5">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+          {/* Telemetry Dashboard */}
+          <div className="p-5 sm:p-6 rounded-2xl bg-brand-surface dark:bg-dark-card border border-brand-border dark:border-dark-border shadow-xs space-y-5">
+            <h2 className="text-xs font-bold uppercase tracking-wider text-brand-muted dark:text-dark-muted">
               Trip Telemetry & Arrival Estimate
-            </h3>
+            </h2>
 
             <div className="grid grid-cols-2 gap-3 text-center">
-              <div className="p-4 rounded-2xl bg-slate-50 dark:bg-navy-950 border border-slate-200 dark:border-slate-800 space-y-1">
-                <span className="text-xs text-slate-500 block">Est. Arrival Time</span>
-                <span className="text-2xl font-extrabold text-blue-600 dark:text-blue-400">
+              <div className="p-4 rounded-xl bg-brand-bg dark:bg-dark-subtle border border-brand-border dark:border-dark-border space-y-1">
+                <span className="text-xs text-brand-muted dark:text-dark-muted block">Est. Arrival</span>
+                <span className="text-2xl font-extrabold text-brand-blue dark:text-blue-400">
                   {etaMinutes} min
                 </span>
-                <span className="text-[10px] text-slate-400 block">Remaining</span>
+                <span className="text-[11px] text-brand-muted dark:text-dark-muted block">Remaining</span>
               </div>
 
-              <div className="p-4 rounded-2xl bg-slate-50 dark:bg-navy-950 border border-slate-200 dark:border-slate-800 space-y-1">
-                <span className="text-xs text-slate-500 block">Distance</span>
-                <span className="text-2xl font-extrabold text-teal-600 dark:text-teal-400">
+              <div className="p-4 rounded-xl bg-brand-bg dark:bg-dark-subtle border border-brand-border dark:border-dark-border space-y-1">
+                <span className="text-xs text-brand-muted dark:text-dark-muted block">Distance</span>
+                <span className="text-2xl font-extrabold text-teal-700 dark:text-brand-teal">
                   {distanceKm} km
                 </span>
-                <span className="text-[10px] text-slate-400 block">To Destination</span>
+                <span className="text-[11px] text-brand-muted dark:text-dark-muted block">To Destination</span>
               </div>
             </div>
 
             {/* Traffic Flow Status */}
-            <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-navy-950 border border-slate-200 dark:border-slate-800 flex items-center justify-between text-xs">
+            <div className="p-3.5 rounded-xl bg-brand-bg dark:bg-dark-subtle border border-brand-border dark:border-dark-border flex flex-wrap items-center justify-between gap-2 text-xs">
               <div className="flex items-center gap-2">
-                <span
-                  className={`w-3 h-3 rounded-full ${
+                <Activity
+                  className={`w-4 h-4 ${
                     trafficLevel === 'flowing'
-                      ? 'bg-emerald-500'
+                      ? 'text-emerald-600'
                       : trafficLevel === 'moderate'
-                      ? 'bg-amber-500'
-                      : 'bg-red-500'
-                  } animate-pulse`}
+                      ? 'text-amber-500'
+                      : 'text-red-600'
+                  }`}
                 />
-                <span className="font-bold text-navy-900 dark:text-white capitalize">
+                <span className="font-bold text-brand-text dark:text-dark-text capitalize">
                   Traffic: {trafficLevel} Flow
                 </span>
               </div>
-              <span className="text-[11px] text-slate-500">+3 mins delay</span>
+              <span className="text-[11px] font-semibold text-amber-700 dark:text-amber-300">+3 mins delay</span>
             </div>
 
             {/* Alternative Routes Selection */}
             <div className="space-y-2">
-              <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
+              <span className="text-xs font-bold text-brand-text dark:text-dark-text block">
                 Route Selection & Optimization
-              </label>
+              </span>
               <div className="space-y-2">
                 <button
                   type="button"
@@ -262,17 +256,17 @@ export const LiveTravelPage: React.FC = () => {
                     setEtaMinutes(24);
                     setDistanceKm(14.8);
                   }}
-                  className={`w-full p-3 rounded-2xl text-left border text-xs transition-all flex items-center justify-between ${
+                  className={`w-full p-3.5 rounded-xl text-left border text-xs transition-colors flex items-center justify-between gap-3 cursor-pointer ${
                     selectedRoute === 'primary'
-                      ? 'border-blue-500 bg-blue-50/70 dark:bg-blue-950/40 font-bold text-blue-900 dark:text-blue-200'
-                      : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/40 text-slate-700 dark:text-slate-300'
+                      ? 'border-brand-blue bg-blue-50 dark:bg-blue-950/40 text-brand-text dark:text-dark-text'
+                      : 'border-brand-border dark:border-dark-border bg-brand-bg dark:bg-dark-subtle text-brand-text dark:text-dark-text hover:border-brand-blue/60'
                   }`}
                 >
-                  <div>
+                  <div className="min-w-0">
                     <span className="block font-bold">Fastest Route (NH-48 Bypass)</span>
-                    <span className="text-[10px] text-slate-500 font-normal">Fastag Toll ₹45 • Smooth 4-lane Highway</span>
+                    <span className="text-[11px] text-brand-muted dark:text-dark-muted block">Fastag Toll ₹45 • 4-lane Highway</span>
                   </div>
-                  <span className="font-extrabold text-blue-600">24 mins</span>
+                  <span className="font-extrabold text-brand-blue dark:text-blue-400 shrink-0">24 mins</span>
                 </button>
 
                 <button
@@ -282,41 +276,38 @@ export const LiveTravelPage: React.FC = () => {
                     setEtaMinutes(29);
                     setDistanceKm(16.2);
                   }}
-                  className={`w-full p-3 rounded-2xl text-left border text-xs transition-all flex items-center justify-between ${
+                  className={`w-full p-3.5 rounded-xl text-left border text-xs transition-colors flex items-center justify-between gap-3 cursor-pointer ${
                     selectedRoute === 'alternative'
-                      ? 'border-blue-500 bg-blue-50/70 dark:bg-blue-950/40 font-bold text-blue-900 dark:text-blue-200'
-                      : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/40 text-slate-700 dark:text-slate-300'
+                      ? 'border-brand-blue bg-blue-50 dark:bg-blue-950/40 text-brand-text dark:text-dark-text'
+                      : 'border-brand-border dark:border-dark-border bg-brand-bg dark:bg-dark-subtle text-brand-text dark:text-dark-text hover:border-brand-blue/60'
                   }`}
                 >
-                  <div>
+                  <div className="min-w-0">
                     <span className="block font-bold">Scenic Heritage Route (City Ring)</span>
-                    <span className="text-[10px] text-slate-500 font-normal">Toll-free • Bypasses construction zone</span>
+                    <span className="text-[11px] text-brand-muted dark:text-dark-muted block">Toll-free • Bypasses construction zone</span>
                   </div>
-                  <span className="font-extrabold text-slate-600 dark:text-slate-400">29 mins</span>
+                  <span className="font-extrabold text-brand-muted dark:text-dark-muted shrink-0">29 mins</span>
                 </button>
               </div>
             </div>
           </div>
         </div>
 
-        {/* Interactive Map & Nearby Detection (Right) */}
-        <div className="lg:col-span-8 space-y-6">
-          <div className="rounded-3xl overflow-hidden shadow-lg border border-slate-200 dark:border-slate-800">
-            <MapViewer
-              center={currentCoords}
-              markers={liveMarkers}
-              zoom={14}
-              height="480px"
-            />
-          </div>
+        {/* Right: Interactive Map & Proximity Notice */}
+        <div className="lg:col-span-7 xl:col-span-8 space-y-5">
+          <MapViewer
+            center={currentCoords}
+            markers={liveMarkers}
+            zoom={14}
+            height="420px"
+          />
 
-          {/* Location-Based Proximity Alert */}
-          <div className="p-4 rounded-2xl bg-teal-50 dark:bg-teal-950/40 border border-teal-200 dark:border-teal-800 flex items-start gap-3 text-xs text-teal-900 dark:text-teal-200">
-            <Sparkles className="w-5 h-5 text-teal-600 dark:text-teal-400 shrink-0 mt-0.5" />
+          <div className="p-4 rounded-xl bg-brand-surface dark:bg-dark-card border border-brand-border dark:border-dark-border flex items-start gap-3 text-xs">
+            <Sparkles className="w-5 h-5 text-brand-teal shrink-0 mt-0.5" />
             <div className="space-y-0.5">
-              <h4 className="font-bold">Nearby Destination Detected (Within 800m)</h4>
-              <p className="text-[11px] opacity-90">
-                You are currently passing Bikanervala Pure Vegetarian Sweets & Thali bistro. Highly rated (★ 4.6) for authentic kachoris and refreshments before visiting the fort.
+              <h3 className="font-bold text-brand-text dark:text-dark-text">Nearby Point of Interest (Within 800m)</h3>
+              <p className="text-xs text-brand-muted dark:text-dark-muted leading-relaxed">
+                Bikanervala Pure Vegetarian Sweets & Thali bistro is along your route (★ 4.6).
               </p>
             </div>
           </div>

@@ -2,14 +2,10 @@ import React, { useState, useEffect } from 'react';
 import {
   MapPin,
   Search,
-  Filter,
   Star,
-  Clock,
-  Phone,
   Bookmark,
   BookmarkCheck,
   Compass,
-  Sparkles,
   RefreshCw,
   Building2,
   Utensils,
@@ -76,7 +72,7 @@ export const NearbyDiscoveryPage: React.FC = () => {
       addToast({
         type: 'error',
         title: 'Discovery Notice',
-        message: 'Could not fetch POIs. Using cached directory.',
+        message: 'Could not fetch POIs. Please retry.',
       });
     } finally {
       setIsLoading(false);
@@ -132,67 +128,78 @@ export const NearbyDiscoveryPage: React.FC = () => {
   const centerCoords = currentLocation || { latitude: 26.9124, longitude: 75.7873 };
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-6">
       {/* Header */}
-      <div>
-        <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-teal-100 dark:bg-teal-950/70 text-teal-700 dark:text-teal-300 text-xs font-bold mb-2">
+      <div className="space-y-1">
+        <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-teal-50 dark:bg-teal-950/60 border border-teal-200 dark:border-teal-800 text-teal-700 dark:text-brand-teal text-xs font-bold">
           <MapPin className="w-3.5 h-3.5" />
-          <span>Module 4 — Nearby Discovery & Local Services</span>
+          <span>Nearby Discovery & Local Services</span>
         </div>
-        <h1 className="text-2xl sm:text-3xl font-extrabold text-navy-900 dark:text-white">
+        <h1 className="text-2xl sm:text-3xl font-extrabold text-brand-text dark:text-dark-text">
           Explore Nearby Points of Interest
         </h1>
-        <p className="text-xs text-slate-500 dark:text-slate-400">
-          Google Places integration with vegetarian dining, 24x7 hospitals, police desks, ATMs, and multi-factor filters.
+        <p className="text-xs sm:text-sm text-brand-muted dark:text-dark-muted">
+          Vegetarian dining, 24x7 hospitals, police desks, ATMs, and multi-factor filters.
         </p>
       </div>
 
-      {/* Category Horizontal Scrolling Bar (Features 31-40) */}
-      <div className="overflow-x-auto pb-2 flex gap-2 no-scrollbar">
+      {/* Category Horizontal Scrolling Bar */}
+      <div className="overflow-x-auto pb-1 flex gap-2 no-scrollbar">
         {categories.map((cat) => {
           const Icon = cat.icon;
           const isSelected = selectedCategory === cat.id;
           return (
             <button
               key={cat.id}
+              type="button"
               onClick={() => setSelectedCategory(cat.id)}
-              className={`flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs font-bold shrink-0 transition-all shadow-sm ${
+              className={`flex items-center gap-2 px-3.5 py-2.5 min-h-[42px] rounded-xl text-xs font-bold shrink-0 transition-colors cursor-pointer border ${
                 isSelected
-                  ? 'bg-blue-600 text-white shadow-blue-600/30'
-                  : 'bg-white dark:bg-navy-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:border-blue-500'
+                  ? 'bg-brand-blue text-white border-brand-blue'
+                  : 'bg-brand-surface dark:bg-dark-card border-brand-border dark:border-dark-border text-brand-text dark:text-dark-text hover:border-brand-blue'
               }`}
             >
-              <Icon className="w-4 h-4" />
+              <Icon className="w-4 h-4 shrink-0" />
               <span>{cat.label}</span>
             </button>
           );
         })}
       </div>
 
-      {/* Filters & Search Toolbar (Features 41-45) */}
-      <div className="p-4 rounded-3xl bg-white dark:bg-navy-900 border border-slate-200 dark:border-slate-800 shadow-sm flex flex-wrap items-center justify-between gap-4">
-        {/* Search Keyword */}
-        <div className="relative flex-1 min-w-[240px]">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            value={searchKeyword}
-            onChange={(e) => setSearchKeyword(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && fetchPlaces()}
-            placeholder="Search by landmark name, street, or keyword..."
-            className="w-full pl-10 pr-3.5 py-2 text-xs rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-navy-950 text-navy-900 dark:text-white outline-none focus:ring-2 focus:ring-blue-500"
-          />
+      {/* Filters & Search Toolbar */}
+      <div className="p-4 rounded-2xl bg-brand-surface dark:bg-dark-card border border-brand-border dark:border-dark-border shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div className="relative w-full lg:flex-1 lg:max-w-md flex gap-2">
+          <div className="relative flex-1">
+            <Search className="w-4 h-4 text-brand-muted dark:text-dark-muted absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              aria-label="Search nearby places"
+              value={searchKeyword}
+              onChange={(e) => setSearchKeyword(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && fetchPlaces()}
+              placeholder="Search by landmark name, street, or keyword..."
+              className="w-full pl-10 pr-3.5 py-2 min-h-[40px] text-xs tm-input"
+            />
+          </div>
+          <button
+            type="button"
+            onClick={fetchPlaces}
+            disabled={isLoading}
+            aria-label="Run search"
+            className="px-3.5 py-2 min-h-[40px] rounded-xl bg-brand-blue hover:bg-blue-700 text-white text-xs font-bold shrink-0 cursor-pointer"
+          >
+            Search
+          </button>
         </div>
 
-        {/* Filter Dropdowns */}
         <div className="flex flex-wrap items-center gap-3 text-xs">
-          {/* Min Rating */}
           <div className="flex items-center gap-1.5">
-            <span className="font-semibold text-slate-500">Rating:</span>
+            <label htmlFor="poi-rating-select" className="font-semibold text-brand-muted dark:text-dark-muted">Rating:</label>
             <select
+              id="poi-rating-select"
               value={minRating}
               onChange={(e) => setMinRating(Number(e.target.value))}
-              className="px-2.5 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-navy-950 font-bold text-navy-900 dark:text-white outline-none cursor-pointer"
+              className="px-2.5 py-1.5 min-h-[38px] text-xs font-bold tm-input cursor-pointer"
             >
               <option value="0">All Ratings</option>
               <option value="4.0">★ 4.0 & above</option>
@@ -200,13 +207,13 @@ export const NearbyDiscoveryPage: React.FC = () => {
             </select>
           </div>
 
-          {/* Distance */}
           <div className="flex items-center gap-1.5">
-            <span className="font-semibold text-slate-500">Radius:</span>
+            <label htmlFor="poi-radius-select" className="font-semibold text-brand-muted dark:text-dark-muted">Radius:</label>
             <select
+              id="poi-radius-select"
               value={distanceRadius}
               onChange={(e) => setDistanceRadius(Number(e.target.value))}
-              className="px-2.5 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-navy-950 font-bold text-navy-900 dark:text-white outline-none cursor-pointer"
+              className="px-2.5 py-1.5 min-h-[38px] text-xs font-bold tm-input cursor-pointer"
             >
               <option value="1000">1 km</option>
               <option value="5000">5 km</option>
@@ -215,45 +222,47 @@ export const NearbyDiscoveryPage: React.FC = () => {
             </select>
           </div>
 
-          {/* Open Now Toggle */}
-          <label className="flex items-center gap-2 cursor-pointer select-none">
+          <label className="flex items-center gap-2 cursor-pointer select-none min-h-[38px]">
             <input
               type="checkbox"
               checked={openNowOnly}
               onChange={(e) => setOpenNowOnly(e.target.checked)}
-              className="rounded accent-blue-600 w-4 h-4 cursor-pointer"
+              className="rounded accent-brand-blue w-4 h-4 cursor-pointer"
             />
-            <span className="font-bold text-slate-700 dark:text-slate-300">Open Now</span>
+            <span className="font-bold text-brand-text dark:text-dark-text">Open Now</span>
           </label>
         </div>
       </div>
 
-      {/* Split Layout: Map on Top, Cards Below */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* Interactive Map (Module 2 & 4 Integration) */}
-        <div className="lg:col-span-12 rounded-3xl overflow-hidden border border-slate-200 dark:border-slate-800 shadow-md">
-          <MapViewer
-            center={centerCoords}
-            markers={mapMarkers}
-            zoom={13}
-            height="360px"
-            selectedMarkerId={selectedPlaceId}
-            onMarkerClick={(m) => setSelectedPlaceId(String(m.id))}
-          />
+      {/* Interactive Map */}
+      <MapViewer
+        center={centerCoords}
+        markers={mapMarkers}
+        zoom={13}
+        height="340px"
+        selectedMarkerId={selectedPlaceId}
+        onMarkerClick={(m) => setSelectedPlaceId(String(m.id))}
+      />
+
+      {/* Places Grid */}
+      <div className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="font-extrabold text-base text-brand-text dark:text-dark-text flex items-center gap-2">
+            <span>Verified Results ({places.length})</span>
+            {isLoading && <RefreshCw className="w-4 h-4 animate-spin text-brand-blue" />}
+          </h2>
+          <span className="text-xs text-brand-muted dark:text-dark-muted">
+            Provider: Google Places & Curated Dataset
+          </span>
         </div>
 
-        {/* Places Grid */}
-        <div className="lg:col-span-12 space-y-4">
-          <div className="flex items-center justify-between">
-            <h3 className="font-extrabold text-base text-navy-900 dark:text-white flex items-center gap-2">
-              <span>Verified Results ({places.length})</span>
-              {isLoading && <RefreshCw className="w-4 h-4 animate-spin text-blue-600" />}
-            </h3>
-            <span className="text-xs text-slate-500">
-              Provider: Google Places & Curated Dataset
-            </span>
+        {isLoading && places.length === 0 ? (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+            {Array.from({ length: 3 }).map((_, idx) => (
+              <div key={idx} className="h-72 rounded-2xl bg-brand-surface dark:bg-dark-card border border-brand-border dark:border-dark-border animate-pulse" />
+            ))}
           </div>
-
+        ) : places.length > 0 ? (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
             {places.map((place) => {
               const isSaved = savedPlaceIds.includes(place.id);
@@ -263,36 +272,37 @@ export const NearbyDiscoveryPage: React.FC = () => {
                 <div
                   key={place.id}
                   onClick={() => setSelectedPlaceId(place.id)}
-                  className={`rounded-3xl overflow-hidden bg-white dark:bg-navy-900 border transition-all duration-200 shadow-sm flex flex-col justify-between ${
+                  className={`rounded-2xl overflow-hidden bg-brand-surface dark:bg-dark-card border transition-colors flex flex-col justify-between cursor-pointer ${
                     isSelected
-                      ? 'border-blue-500 ring-2 ring-blue-500/30'
-                      : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
+                      ? 'border-brand-blue ring-2 ring-brand-blue/25'
+                      : 'border-brand-border dark:border-dark-border hover:border-brand-blue/50'
                   }`}
                 >
-                  {/* Photo Banner */}
-                  <div className="relative h-44 w-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                  <div className="relative h-44 w-full bg-brand-bg dark:bg-dark-subtle overflow-hidden">
                     <img
-                      src={place.photos[0] || 'https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?auto=format&fit=crop&w=600&q=80'}
+                      src={place.photos?.[0] || 'https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?auto=format&fit=crop&w=600&q=80'}
                       alt={place.name}
-                      className="w-full h-full object-cover hover:scale-105 transition-transform duration-500"
+                      className="w-full h-full object-cover"
                     />
 
                     {place.is_vegetarian && (
-                      <span className="absolute top-3 left-3 px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-emerald-600 text-white flex items-center gap-1 shadow">
+                      <span className="absolute top-3 left-3 px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-600 text-white flex items-center gap-1">
                         <Leaf className="w-3 h-3" />
-                        <span>Pure Vegetarian</span>
+                        <span>Pure Veg</span>
                       </span>
                     )}
 
                     <button
+                      type="button"
+                      aria-label={isSaved ? `Bookmarked ${place.name}` : `Save ${place.name}`}
                       onClick={(e) => {
                         e.stopPropagation();
                         handleSavePlace(place);
                       }}
-                      className={`absolute top-3 right-3 p-2 rounded-xl backdrop-blur shadow-md transition-colors ${
+                      className={`absolute top-3 right-3 p-2 min-w-[36px] min-h-[36px] rounded-xl border transition-colors cursor-pointer ${
                         isSaved
-                          ? 'bg-blue-600 text-white'
-                          : 'bg-white/80 dark:bg-navy-900/80 text-slate-700 dark:text-slate-200 hover:bg-white'
+                          ? 'bg-brand-blue text-white border-brand-blue'
+                          : 'bg-brand-surface/90 dark:bg-dark-card/90 text-brand-text dark:text-dark-text border-brand-border dark:border-dark-border hover:bg-brand-surface'
                       }`}
                       title={isSaved ? 'Bookmarked' : 'Save Place'}
                     >
@@ -300,35 +310,34 @@ export const NearbyDiscoveryPage: React.FC = () => {
                     </button>
                   </div>
 
-                  {/* Body Content */}
                   <div className="p-5 space-y-3 flex-1 flex flex-col justify-between">
                     <div className="space-y-1.5">
-                      <div className="flex items-center justify-between">
-                        <span className="text-[11px] font-bold uppercase tracking-wider text-teal-600 dark:text-teal-400">
-                          {place.category.replace('_', ' ')}
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-bold uppercase tracking-wider text-teal-700 dark:text-brand-teal">
+                          {place.category.replace(/_/g, ' ')}
                         </span>
                         <div className="flex items-center gap-1 text-xs font-bold text-amber-500">
                           <Star className="w-3.5 h-3.5 fill-current" />
                           <span>{place.rating}</span>
-                          <span className="text-[10px] text-slate-400 font-normal">
+                          <span className="text-[11px] text-brand-muted dark:text-dark-muted font-normal">
                             ({place.user_ratings_total})
                           </span>
                         </div>
                       </div>
 
-                      <h4 className="font-bold text-base text-navy-900 dark:text-white">
+                      <h3 className="font-bold text-base text-brand-text dark:text-dark-text">
                         {place.name}
-                      </h4>
-                      <p className="text-xs text-slate-500 dark:text-slate-400 leading-snug">
+                      </h3>
+                      <p className="text-xs text-brand-muted dark:text-dark-muted leading-snug">
                         {place.address}
                       </p>
                     </div>
 
-                    <div className="pt-3 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between text-xs text-slate-500">
-                      <span className="font-semibold text-navy-900 dark:text-slate-300">
+                    <div className="pt-3 border-t border-brand-border dark:border-dark-border flex items-center justify-between text-xs">
+                      <span className="font-semibold text-brand-text dark:text-dark-text">
                         {place.distance_km} km away
                       </span>
-                      <span className={`font-bold ${place.is_open ? 'text-emerald-600' : 'text-slate-400'}`}>
+                      <span className={`font-bold ${place.is_open ? 'text-emerald-600 dark:text-emerald-400' : 'text-brand-muted dark:text-dark-muted'}`}>
                         {place.is_open ? 'Open Now' : 'Closed'}
                       </span>
                     </div>
@@ -337,7 +346,15 @@ export const NearbyDiscoveryPage: React.FC = () => {
               );
             })}
           </div>
-        </div>
+        ) : (
+          <div className="p-10 rounded-2xl bg-brand-surface dark:bg-dark-card border border-dashed border-brand-border dark:border-dark-border text-center space-y-2">
+            <MapPin className="w-8 h-8 text-brand-muted dark:text-dark-muted mx-auto" />
+            <h3 className="font-bold text-sm text-brand-text dark:text-dark-text">No Matching Places Found</h3>
+            <p className="text-xs text-brand-muted dark:text-dark-muted">
+              Try expanding the radius or lowering the minimum rating filter.
+            </p>
+          </div>
+        )}
       </div>
     </div>
   );

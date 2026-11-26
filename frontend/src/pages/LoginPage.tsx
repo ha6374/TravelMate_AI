@@ -63,37 +63,37 @@ export const LoginPage: React.FC = () => {
   };
 
   return (
-    <div className="min-h-[85vh] flex items-center justify-center px-4 py-12">
-      <div className="w-full max-w-md bg-white dark:bg-navy-900 rounded-3xl shadow-xl border border-slate-200 dark:border-slate-800 p-8 space-y-6">
+    <div className="min-h-[82vh] flex items-center justify-center px-3 sm:px-4 py-8 sm:py-12">
+      <div className="w-full max-w-md bg-brand-surface dark:bg-dark-card rounded-2xl shadow-sm border border-brand-border dark:border-dark-border p-5 sm:p-8 space-y-6">
         {/* Logo & Header */}
         <div className="text-center space-y-2">
-          <div className="w-14 h-14 rounded-2xl bg-gradient-to-tr from-blue-600 to-teal-500 flex items-center justify-center text-white mx-auto shadow-lg shadow-blue-600/30">
-            <Compass className="w-8 h-8" />
+          <div className="w-12 h-12 rounded-xl bg-brand-navy dark:bg-brand-blue flex items-center justify-center text-white mx-auto">
+            <Compass className="w-7 h-7 text-brand-teal dark:text-white" />
           </div>
-          <h2 className="text-2xl font-extrabold text-navy-900 dark:text-white">
+          <h1 className="text-2xl font-extrabold text-brand-text dark:text-dark-text">
             Welcome to TravelMate AI
-          </h2>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
+          </h1>
+          <p className="text-xs text-brand-muted dark:text-dark-muted">
             Explore Smarter. Travel Better. Sign in to your journey console.
           </p>
         </div>
 
         {sessionExpired && (
-          <div className="p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-200 text-xs flex items-center gap-2">
-            <AlertCircle className="w-4 h-4 shrink-0 text-amber-600" />
+          <div role="status" className="p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-200 text-xs flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-400" />
             <span>Your session has expired. Please sign in again to continue.</span>
           </div>
         )}
 
         {verifiedNotice && (
-          <div className="p-3.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200 text-xs flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600" />
+          <div role="status" className="p-3.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-emerald-900 dark:text-emerald-200 text-xs flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
             <span>Email verified successfully! You can now sign in below.</span>
           </div>
         )}
 
         {error && (
-          <div className="p-3.5 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800 text-red-700 dark:text-red-300 text-xs flex items-start gap-2">
+          <div role="alert" className="p-3.5 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800 text-red-700 dark:text-red-300 text-xs flex items-start gap-2">
             <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
             <span>{error}</span>
           </div>
@@ -101,53 +101,56 @@ export const LoginPage: React.FC = () => {
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="space-y-1.5">
-            <label className="text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center justify-between">
+            <label htmlFor="login-identifier" className="text-xs font-bold text-brand-text dark:text-dark-text flex flex-wrap items-center justify-between gap-1">
               <span>Email Address or Mobile Number</span>
-              <span className="text-[10px] text-slate-400 font-normal">e.g. 9876543210 or user@example.com</span>
+              <span className="text-[11px] text-brand-muted dark:text-dark-muted font-normal">Email or 10-digit mobile</span>
             </label>
             <div className="relative">
               {identifier.match(/^\+?[0-9\s\-]+$/) ? (
-                <Smartphone className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <Smartphone className="w-4 h-4 text-brand-muted dark:text-dark-muted absolute left-3.5 top-1/2 -translate-y-1/2" />
               ) : (
-                <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <Mail className="w-4 h-4 text-brand-muted dark:text-dark-muted absolute left-3.5 top-1/2 -translate-y-1/2" />
               )}
               <input
+                id="login-identifier"
                 type="text"
                 required
                 value={identifier}
                 onChange={(e) => setIdentifier(e.target.value)}
                 placeholder="rohan@example.com or 9876543210"
-                className="w-full pl-10 pr-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-navy-950 text-navy-900 dark:text-white text-xs focus:ring-2 focus:ring-blue-500 outline-none"
+                className="w-full pl-10 pr-3.5 py-2.5 min-h-[44px] text-sm sm:text-xs tm-input"
               />
             </div>
           </div>
 
           <div className="space-y-1.5">
-            <div className="flex items-center justify-between">
-              <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
+            <div className="flex items-center justify-between gap-2">
+              <label htmlFor="login-password" className="text-xs font-bold text-brand-text dark:text-dark-text">
                 Password
               </label>
               <Link
                 to="/forgot-password"
-                className="text-[11px] text-blue-600 dark:text-blue-400 hover:underline font-semibold"
+                className="text-xs text-brand-blue dark:text-blue-400 hover:underline font-semibold"
               >
                 Forgot Password?
               </Link>
             </div>
             <div className="relative">
-              <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <Lock className="w-4 h-4 text-brand-muted dark:text-dark-muted absolute left-3.5 top-1/2 -translate-y-1/2" />
               <input
+                id="login-password"
                 type={showPassword ? 'text' : 'password'}
                 required
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="••••••••"
-                className="w-full pl-10 pr-10 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-navy-950 text-navy-900 dark:text-white text-xs focus:ring-2 focus:ring-blue-500 outline-none"
+                className="w-full pl-10 pr-11 py-2.5 min-h-[44px] text-sm sm:text-xs tm-input"
               />
               <button
                 type="button"
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
                 onClick={() => setShowPassword(!showPassword)}
-                className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+                className="absolute right-2 top-1/2 -translate-y-1/2 p-2 text-brand-muted hover:text-brand-text dark:text-dark-muted dark:hover:text-dark-text cursor-pointer"
               >
                 {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
               </button>
@@ -155,21 +158,21 @@ export const LoginPage: React.FC = () => {
           </div>
 
           <div className="flex items-center justify-between pt-1">
-            <label className="flex items-center gap-2 cursor-pointer select-none">
+            <label className="flex items-center gap-2 cursor-pointer select-none min-h-[36px]">
               <input
                 type="checkbox"
                 checked={rememberMe}
                 onChange={(e) => setRememberMe(e.target.checked)}
-                className="w-4 h-4 rounded text-blue-600 focus:ring-blue-500 border-slate-300 dark:border-slate-700 bg-white dark:bg-navy-950"
+                className="w-4 h-4 rounded accent-brand-blue border-brand-border dark:border-dark-border"
               />
-              <span className="text-xs text-slate-600 dark:text-slate-300">Remember me for 7 days</span>
+              <span className="text-xs text-brand-muted dark:text-dark-muted">Remember me for 7 days</span>
             </label>
           </div>
 
           <button
             type="submit"
             disabled={isLoading}
-            className="w-full py-3 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white font-bold text-xs shadow-lg shadow-blue-600/25 active:scale-95 transition-all flex items-center justify-center gap-2 cursor-pointer"
+            className="w-full py-3 min-h-[44px] rounded-xl bg-brand-blue hover:bg-blue-700 disabled:opacity-60 text-white font-bold text-xs transition-colors flex items-center justify-center gap-2 cursor-pointer"
           >
             <LogIn className="w-4 h-4" />
             <span>{isLoading ? 'Signing In...' : 'Sign In to Account'}</span>
@@ -177,20 +180,20 @@ export const LoginPage: React.FC = () => {
         </form>
 
         {/* 1-Click Demo Shortcut */}
-        <div className="pt-2 border-t border-slate-200 dark:border-slate-800 text-center space-y-3">
+        <div className="pt-3 border-t border-brand-border dark:border-dark-border text-center space-y-3">
           <button
             onClick={handleDemoLogin}
             disabled={isLoading}
             type="button"
-            className="w-full py-2.5 rounded-xl bg-teal-50 dark:bg-teal-950/40 hover:bg-teal-100 dark:hover:bg-teal-900/60 text-teal-800 dark:text-teal-200 border border-teal-200 dark:border-teal-800 text-xs font-bold transition-all flex items-center justify-center gap-2 cursor-pointer"
+            className="w-full py-2.5 min-h-[44px] rounded-xl bg-brand-bg dark:bg-dark-subtle hover:border-brand-teal text-brand-text dark:text-dark-text border border-brand-border dark:border-dark-border text-xs font-bold transition-colors flex items-center justify-center gap-2 cursor-pointer"
           >
-            <Sparkles className="w-4 h-4 text-teal-600 dark:text-teal-400" />
+            <Sparkles className="w-4 h-4 text-brand-teal" />
             <span>1-Click Sign In (Alex Traveler Demo)</span>
           </button>
 
-          <p className="text-xs text-slate-500 dark:text-slate-400">
+          <p className="text-xs text-brand-muted dark:text-dark-muted">
             Don't have an account yet?{' '}
-            <Link to="/register" className="text-blue-600 dark:text-blue-400 font-bold hover:underline">
+            <Link to="/register" className="text-brand-blue dark:text-blue-400 font-bold hover:underline">
               Create account
             </Link>
           </p>

@@ -1,8 +1,11 @@
-import axios from 'axios';
+import axios, { InternalAxiosRequestConfig } from 'axios';
 import {
   User,
+  UserPreference,
   Trip,
   TripPlanRequest,
+  Conversation,
+  ChatMessage,
   DiscoveryResponse,
   WeatherData,
   RouteComparison,
@@ -15,35 +18,158 @@ import {
   Review
 } from '../types';
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000/api/v1';
+export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000/api/v1';
+export const ACCESS_TOKEN_KEY = 'travelmate_token';
+export const REFRESH_TOKEN_KEY = 'travelmate_refresh_token';
 
-const apiClient = axios.create({
+interface RetryableRequestConfig extends InternalAxiosRequestConfig {
+  _retry?: boolean;
+}
+
+function emitAuthRefreshed(detail: {
+  access_token: string;
+  refresh_token?: string | null;
+  user?: User;
+}) {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('travelmate:auth-refreshed', { detail }));
+  }
+}
+
+function emitAuthCleared() {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('travelmate:auth-cleared'));
+  }
+}
+
+export function clearStoredAuth() {
+  localStorage.removeItem(ACCESS_TOKEN_KEY);
+  localStorage.removeItem(REFRESH_TOKEN_KEY);
+}
+
+const AUTH_NO_REFRESH_PATHS = [
+  '/auth/login',
+  '/auth/register',
+  '/auth/refresh',
+  '/auth/logout',
+  '/auth/verify-email',
+  '/auth/resend-verification',
+  '/auth/forgot-password',
+  '/auth/verify-otp',
+  '/auth/reset-password',
+];
+
+function isNoRefreshAuthEndpoint(url?: string): boolean {
+  if (!url) return false;
+  return AUTH_NO_REFRESH_PATHS.some((path) => url.includes(path));
+}
+
+function redirectToSessionExpiredLogin() {
+  if (typeof window === 'undefined') return;
+  const pathname = window.location.pathname;
+  if (pathname !== '/login' && pathname !== '/register') {
+    window.location.href = '/login?session_expired=1';
+  }
+}
+
+export const apiClient = axios.create({
   baseURL: API_BASE_URL,
   headers: {
     'Content-Type': 'application/json',
   },
 });
 
+let activeRefreshPromise: Promise<string> | null = null;
+
+async function performSingleFlightRefresh(): Promise<string> {
+  if (activeRefreshPromise) {
+    return activeRefreshPromise;
+  }
+
+  const storedRefreshToken = localStorage.getItem(REFRESH_TOKEN_KEY);
+  if (!storedRefreshToken) {
+    clearStoredAuth();
+    emitAuthCleared();
+    redirectToSessionExpiredLogin();
+    return Promise.reject(new Error('No refresh token available'));
+  }
+
+  activeRefreshPromise = (async () => {
+    try {
+      const response = await axios.post(
+        `${API_BASE_URL}/auth/refresh`,
+        { refresh_token: storedRefreshToken },
+        { headers: { 'Content-Type': 'application/json' } }
+      );
+      const { access_token, refresh_token, user } = response.data || {};
+      if (!access_token) {
+        throw new Error('Refresh response missing access_token');
+      }
+      localStorage.setItem(ACCESS_TOKEN_KEY, access_token);
+      if (refresh_token) {
+        localStorage.setItem(REFRESH_TOKEN_KEY, refresh_token);
+      }
+      emitAuthRefreshed({ access_token, refresh_token, user });
+      return access_token as string;
+    } catch (refreshError) {
+      clearStoredAuth();
+      emitAuthCleared();
+      redirectToSessionExpiredLogin();
+      throw refreshError;
+    } finally {
+      activeRefreshPromise = null;
+    }
+  })();
+
+  return activeRefreshPromise;
+}
+
 apiClient.interceptors.request.use((config) => {
-  const token = localStorage.getItem('travelmate_token');
+  const token = localStorage.getItem(ACCESS_TOKEN_KEY);
   if (token) {
-    config.headers.Authorization = `Bearer ${token}`;
+    config.headers = config.headers || {};
+    if (!config.headers.Authorization) {
+      config.headers.Authorization = `Bearer ${token}`;
+    }
   }
   return config;
 });
 
 apiClient.interceptors.response.use(
   (response) => response,
-  (error) => {
-    if (error.response && error.response.status === 401) {
-      const url = error.config?.url || '';
-      if (!url.includes('/auth/login') && !url.includes('/auth/register')) {
-        localStorage.removeItem('travelmate_token');
-        if (window.location.pathname !== '/login' && window.location.pathname !== '/register') {
-          window.location.href = '/login?session_expired=1';
+  async (error) => {
+    const status = error?.response?.status;
+    const originalRequest = error?.config as RetryableRequestConfig | undefined;
+    const url = originalRequest?.url || '';
+
+    if (status === 401 && originalRequest) {
+      if (isNoRefreshAuthEndpoint(url)) {
+        if (url.includes('/auth/refresh')) {
+          clearStoredAuth();
+          emitAuthCleared();
+          redirectToSessionExpiredLogin();
         }
+        return Promise.reject(error);
+      }
+
+      if (originalRequest._retry) {
+        clearStoredAuth();
+        emitAuthCleared();
+        redirectToSessionExpiredLogin();
+        return Promise.reject(error);
+      }
+
+      originalRequest._retry = true;
+      try {
+        const newAccessToken = await performSingleFlightRefresh();
+        originalRequest.headers = originalRequest.headers || {};
+        originalRequest.headers.Authorization = `Bearer ${newAccessToken}`;
+        return apiClient(originalRequest);
+      } catch (refreshErr) {
+        return Promise.reject(refreshErr);
       }
     }
+
     return Promise.reject(error);
   }
 );
@@ -56,6 +182,19 @@ export const api = {
       password,
       remember_me: rememberMe
     });
+    return res.data;
+  },
+
+  async refreshToken(refreshToken?: string) {
+    const rt = refreshToken || localStorage.getItem(REFRESH_TOKEN_KEY);
+    if (!rt) {
+      throw new Error('No refresh token available');
+    }
+    const res = await axios.post(
+      `${API_BASE_URL}/auth/refresh`,
+      { refresh_token: rt },
+      { headers: { 'Content-Type': 'application/json' } }
+    );
     return res.data;
   },
 
@@ -107,12 +246,13 @@ export const api = {
   },
 
   async logout() {
+    const refreshToken = localStorage.getItem(REFRESH_TOKEN_KEY);
     try {
-      await apiClient.post('/auth/logout');
+      await apiClient.post('/auth/logout', refreshToken ? { refresh_token: refreshToken } : {});
     } catch (e) {
-      // Ignored if session already gone
+      // Ignored if session already expired or revoked on server
     } finally {
-      localStorage.removeItem('travelmate_token');
+      clearStoredAuth();
     }
   },
 
@@ -126,7 +266,15 @@ export const api = {
     const res = await apiClient.get('/users/dashboard');
     return res.data;
   },
-  async updatePreferences(pref: any) {
+  async updateProfile(payload: { full_name?: string; phone?: string; avatar_url?: string }): Promise<User> {
+    const res = await apiClient.put('/users/profile', payload);
+    return res.data;
+  },
+  async getPreferences(): Promise<UserPreference> {
+    const res = await apiClient.get('/users/preferences');
+    return res.data;
+  },
+  async updatePreferences(pref: Partial<UserPreference>): Promise<UserPreference> {
     const res = await apiClient.put('/users/preferences', pref);
     return res.data;
   },
@@ -164,15 +312,20 @@ export const api = {
   },
 
   // Chat & Voice (Module 3)
-  async getConversations() {
+  async getConversations(): Promise<Conversation[]> {
     const res = await apiClient.get('/chat/conversations');
     return res.data;
   },
-  async createConversation(title?: string, language?: string) {
+  async createConversation(title?: string, language?: string): Promise<Conversation> {
     const res = await apiClient.post('/chat/conversations', { title, language });
     return res.data;
   },
-  async sendMessage(conversationId: number, content: string, language = 'en', coords?: { lat: number; lng: number }) {
+  async sendMessage(
+    conversationId: number,
+    content: string,
+    language = 'en',
+    coords?: { lat: number; lng: number }
+  ): Promise<ChatMessage> {
     const res = await apiClient.post(`/chat/conversations/${conversationId}/messages`, {
       content,
       language,
