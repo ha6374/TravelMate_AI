@@ -1,7 +1,7 @@
 import logging
 from datetime import datetime, timezone, timedelta
 from typing import Optional
-from fastapi import APIRouter, Depends, HTTPException, status, Request
+from fastapi import APIRouter, Body, Depends, HTTPException, status, Request
 from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.config import settings
@@ -10,21 +10,30 @@ from app.core.security import (
     get_password_hash,
     create_access_token,
     create_refresh_token,
+    decode_access_token,
     hash_token,
     generate_secure_token,
     generate_secure_otp,
     normalize_and_validate_indian_phone,
     validate_password_strength,
 )
-from app.core.deps import get_current_user
+from app.core.deps import get_current_user, oauth2_scheme
 from app.core.rate_limiter import rate_limiter
 from app.models.user import User, UserPreference
-from app.models.auth import EmailVerificationToken, PasswordResetToken, OTPVerification
+from app.models.auth import (
+    EmailVerificationToken,
+    PasswordResetToken,
+    OTPVerification,
+    RefreshToken,
+    RevokedToken,
+)
 from app.schemas.user import (
     UserCreate,
     UserLogin,
     UserResponse,
     Token,
+    RefreshTokenRequest,
+    LogoutRequest,
     ForgotPasswordEmailRequest,
     ForgotPasswordMobileRequest,
     VerifyOTPRequest,
@@ -39,8 +48,61 @@ from app.services.sms_service import sms_provider_instance
 logger = logging.getLogger("travelmate.auth")
 router = APIRouter(prefix="/auth", tags=["Authentication & Account Security"])
 
-def ensure_demo_user(db: Session) -> User:
-    """Ensures default Alex Traveler demo user is available and pre-verified."""
+
+def _issue_session_tokens(db: Session, user: User, access_delta: Optional[timedelta] = None) -> tuple[str, str]:
+    """Issues a new access token and persists a rotated refresh token in the database."""
+    token_version = user.token_version or 0
+    access_token = create_access_token(
+        user.id,
+        expires_delta=access_delta,
+        token_version=token_version,
+    )
+    refresh_token = create_refresh_token(user.id, token_version=token_version)
+    refresh_expires = datetime.now(timezone.utc) + timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS)
+    db.add(
+        RefreshToken(
+            user_id=user.id,
+            token_hash=hash_token(refresh_token),
+            expires_at=refresh_expires,
+            is_revoked=False,
+        )
+    )
+    return access_token, refresh_token
+
+
+def _revoke_user_sessions(db: Session, user: User, bump_token_version: bool = False) -> None:
+    """Revokes all active refresh tokens and optionally invalidates all access tokens for a user."""
+    db.query(RefreshToken).filter(
+        RefreshToken.user_id == user.id,
+        RefreshToken.is_revoked == False,
+    ).update({"is_revoked": True})
+    if bump_token_version:
+        user.token_version = (user.token_version or 0) + 1
+
+
+def _revoke_access_token_jti(db: Session, token: Optional[str], user_id: int) -> None:
+    """Revokes a specific access token by JTI if present."""
+    if not token:
+        return
+    payload = decode_access_token(token)
+    if not payload:
+        return
+    jti = payload.get("jti")
+    if not jti:
+        return
+    existing = db.query(RevokedToken.id).filter(RevokedToken.jti == jti).first()
+    if existing:
+        return
+    exp_ts = payload.get("exp")
+    expires_at = datetime.fromtimestamp(exp_ts, tz=timezone.utc) if isinstance(exp_ts, (int, float)) else None
+    db.add(RevokedToken(jti=jti, user_id=user_id, expires_at=expires_at))
+
+
+def ensure_demo_user(db: Session) -> Optional[User]:
+    """Ensures default Alex Traveler demo user is available in development mode only."""
+    if not settings.allow_demo_account:
+        return None
+
     user = db.query(User).filter(User.email == "demo@travelmate.ai").first()
     if not user:
         user = User(
@@ -69,13 +131,14 @@ def ensure_demo_user(db: Session) -> User:
         db.add(pref)
         db.commit()
     else:
-        # Guarantee demo user is always active & verified
+        # Guarantee demo user is active & verified in development mode
         if not user.is_verified or not user.is_active or user.phone != "+919876543210":
             user.is_verified = True
             user.is_active = True
             user.phone = "+919876543210"
             db.commit()
     return user
+
 
 @router.post("/register", response_model=AuthMessageResponse)
 async def register(
@@ -87,6 +150,7 @@ async def register(
     Module 9: User Signup
     - Validates all fields, Indian mobile format, and password complexity.
     - Prevents duplicate email or phone registration.
+    - Always assigns role="traveler" for public registrations.
     - Stores hashed password using bcrypt.
     - Dispatches secure email verification link.
     """
@@ -135,13 +199,13 @@ async def register(
             detail="An account with this mobile number is already registered."
         )
 
-    # 7. Create User
+    # 7. Create User (always assign traveler role on public registration)
     user = User(
         email=user_in.email.lower().strip(),
         hashed_password=get_password_hash(user_in.password),
         full_name=user_in.full_name.strip(),
         phone=normalized_phone,
-        role=user_in.role or "traveler",
+        role="traveler",
         is_active=True,
         is_verified=False,
         is_phone_verified=False,
@@ -170,27 +234,42 @@ async def register(
     db.add(verification_record)
     db.commit()
 
-    # 9. Send Email Verification
-    email_status = EmailService.send_verification_email(
-        to_email=user.email,
-        full_name=user.full_name,
-        token=raw_token
-    )
+    # 9. Send Email Verification safely
+    try:
+        email_status = EmailService.send_verification_email(
+            to_email=user.email,
+            full_name=user.full_name,
+            token=raw_token
+        )
+    except Exception as e:
+        logger.error("Verification email dispatch failed (%s)", type(e).__name__)
+        email_status = {"delivered": False, "is_dev_mode": False}
 
+    is_dev_sim = bool(email_status.get("is_dev_mode") and settings.is_development)
     dev_info = None
-    if email_status.get("is_dev_mode"):
+    if is_dev_sim:
         dev_info = {
             "is_dev_mode": True,
             "verification_url": email_status.get("verification_url"),
             "token": raw_token
         }
 
+    delivered = bool(email_status.get("delivered"))
+    if delivered:
+        msg = f"Registration successful! A verification link has been sent to {user.email}. Please verify your email before logging in."
+    elif is_dev_sim:
+        msg = f"Registration successful! Verification link generated in development mode for {user.email}. Please verify your email before logging in."
+    else:
+        msg = f"Registration successful, but we could not deliver the verification email to {user.email} right now. Please try Resend Verification shortly."
+
     return AuthMessageResponse(
         success=True,
         requires_verification=True,
-        message=f"Registration successful! A verification link has been sent to {user.email}. Please verify your email before logging in.",
+        delivered=delivered,
+        message=msg,
         dev_info=dev_info
     )
+
 
 @router.get("/verify-email", response_model=AuthMessageResponse)
 def verify_email(token: str, db: Session = Depends(get_db)):
@@ -217,7 +296,6 @@ def verify_email(token: str, db: Session = Depends(get_db)):
         )
 
     now_utc = datetime.now(timezone.utc)
-    # Handle timezone-naive sqlite timestamps if needed
     record_expires = record.expires_at.replace(tzinfo=timezone.utc) if record.expires_at.tzinfo is None else record.expires_at
     if now_utc > record_expires:
         raise HTTPException(
@@ -240,6 +318,7 @@ def verify_email(token: str, db: Session = Depends(get_db)):
         message="Your email has been successfully verified! You can now sign in to your TravelMate AI account."
     )
 
+
 @router.post("/resend-verification", response_model=AuthMessageResponse)
 def resend_verification(
     req: ResendVerificationRequest,
@@ -253,7 +332,6 @@ def resend_verification(
     email_clean = req.email.lower().strip()
     user = db.query(User).filter(User.email == email_clean).first()
 
-    # Generic response to prevent user enumeration
     generic_msg = "If an unverified account exists with this email address, a new verification link has been sent."
 
     if not user or user.is_verified:
@@ -278,14 +356,26 @@ def resend_verification(
     db.add(verification_record)
     db.commit()
 
-    email_status = EmailService.send_verification_email(
-        to_email=user.email,
-        full_name=user.full_name,
-        token=raw_token
-    )
+    try:
+        email_status = EmailService.send_verification_email(
+            to_email=user.email,
+            full_name=user.full_name,
+            token=raw_token
+        )
+    except Exception as e:
+        logger.error("Resend verification email failed (%s)", type(e).__name__)
+        email_status = {"delivered": False, "is_dev_mode": False}
+
+    is_dev_sim = bool(email_status.get("is_dev_mode") and settings.is_development)
+    delivered = bool(email_status.get("delivered"))
+    if not delivered and not is_dev_sim:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Unable to deliver verification email right now. Please try again later."
+        )
 
     dev_info = None
-    if email_status.get("is_dev_mode"):
+    if is_dev_sim:
         dev_info = {
             "is_dev_mode": True,
             "verification_url": email_status.get("verification_url"),
@@ -294,9 +384,11 @@ def resend_verification(
 
     return AuthMessageResponse(
         success=True,
-        message=f"A fresh verification email has been sent to {user.email}.",
+        delivered=delivered,
+        message=f"A fresh verification email has been sent to {user.email}." if delivered else f"Verification email simulated in development mode for {user.email}.",
         dev_info=dev_info
     )
+
 
 @router.post("/login", response_model=Token)
 def login(
@@ -307,13 +399,14 @@ def login(
     """
     Module 9: User Login
     Supports login via Email Address OR Indian Mobile Number.
-    Enforces rate limiting, failed attempt lockouts, and JWT token issuing.
+    Enforces rate limiting, failed attempt lockouts, and persistent refresh tokens.
     """
-    ensure_demo_user(db)
+    if settings.allow_demo_account:
+        ensure_demo_user(db)
+
     client_ip = request.client.host if request.client else "unknown"
     rate_limiter.enforce(f"login_ip:{client_ip}", max_attempts=15, window_seconds=60, action_name="login attempts")
 
-    # Determine identifier (email or mobile number)
     raw_identifier = login_in.identifier or login_in.email
     if not raw_identifier:
         raise HTTPException(
@@ -331,10 +424,8 @@ def login(
             normalized_phone = normalize_and_validate_indian_phone(identifier)
             user = db.query(User).filter(User.phone == normalized_phone).first()
         except ValueError:
-            # Fallback to direct string lookup if normalization failed
             user = db.query(User).filter(User.phone == identifier).first()
 
-    # Rate limit by user key
     user_key = identifier.lower()
     rate_limiter.enforce(f"login_user:{user_key}", max_attempts=5, window_seconds=60, action_name="login attempts for this account")
 
@@ -356,7 +447,6 @@ def login(
                 detail=f"Account is temporarily locked due to multiple failed login attempts. Try again in {remaining_mins} minutes."
             )
         else:
-            # Lockout expired
             user.locked_until = None
             user.failed_login_attempts = 0
             db.commit()
@@ -385,23 +475,26 @@ def login(
             detail="Account is deactivated. Please contact support."
         )
 
-    # Email Verification Check (Enforced when REQUIRE_EMAIL_VERIFICATION is True, demo user exempt)
-    if settings.REQUIRE_EMAIL_VERIFICATION and not user.is_verified and user.email != "demo@travelmate.ai":
+    # Email Verification Check (demo user exempt only in development mode)
+    is_dev_demo = settings.allow_demo_account and user.email == "demo@travelmate.ai"
+    if settings.REQUIRE_EMAIL_VERIFICATION and not user.is_verified and not is_dev_demo:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Your email is not verified. Please verify your email before signing in or click Resend Verification."
         )
 
-    # Successful login: reset failed attempts
+    # Successful login: reset failed attempts and persist session refresh token
     user.failed_login_attempts = 0
     user.locked_until = None
-    db.commit()
     rate_limiter.reset(f"login_user:{user_key}")
 
-    # Generate Tokens
-    token_delta = timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS) if login_in.remember_me else timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
-    access_token = create_access_token(user.id, expires_delta=token_delta)
-    refresh_token = create_refresh_token(user.id) if login_in.remember_me else None
+    token_delta = (
+        timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS)
+        if login_in.remember_me
+        else timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
+    )
+    access_token, refresh_token = _issue_session_tokens(db, user, access_delta=token_delta)
+    db.commit()
 
     return Token(
         access_token=access_token,
@@ -409,6 +502,82 @@ def login(
         token_type="bearer",
         user=UserResponse.model_validate(user)
     )
+
+
+@router.post("/refresh", response_model=Token)
+def refresh_access_token(
+    req: RefreshTokenRequest,
+    db: Session = Depends(get_db)
+):
+    """
+    Rotates an active, non-expired, non-revoked refresh token and issues a new
+    access/refresh token pair. Detects replay of revoked tokens and revokes
+    all active refresh tokens for the affected user.
+    """
+    credentials_exception = HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Invalid or expired refresh token",
+        headers={"WWW-Authenticate": "Bearer"},
+    )
+
+    payload = decode_access_token(req.refresh_token)
+    if not payload or payload.get("type") != "refresh" or not payload.get("sub"):
+        raise credentials_exception
+
+    token_h = hash_token(req.refresh_token)
+    record = db.query(RefreshToken).filter(RefreshToken.token_hash == token_h).first()
+    if not record:
+        raise credentials_exception
+
+    if record.is_revoked:
+        # Replay / reuse detection: revoke all active refresh tokens for this user
+        db.query(RefreshToken).filter(
+            RefreshToken.user_id == record.user_id,
+            RefreshToken.is_revoked == False,
+        ).update({"is_revoked": True})
+        db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Refresh token has been revoked",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    now_utc = datetime.now(timezone.utc)
+    record_expires = record.expires_at.replace(tzinfo=timezone.utc) if record.expires_at.tzinfo is None else record.expires_at
+    if now_utc > record_expires:
+        record.is_revoked = True
+        db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Refresh token has expired",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    user = db.query(User).filter(User.id == record.user_id).first()
+    if not user:
+        raise credentials_exception
+    if not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="User account is deactivated"
+        )
+    if "tv" in payload and payload["tv"] != (user.token_version or 0):
+        record.is_revoked = True
+        db.commit()
+        raise credentials_exception
+
+    # Rotate refresh token
+    record.is_revoked = True
+    access_token, new_refresh_token = _issue_session_tokens(db, user)
+    db.commit()
+
+    return Token(
+        access_token=access_token,
+        refresh_token=new_refresh_token,
+        token_type="bearer",
+        user=UserResponse.model_validate(user)
+    )
+
 
 @router.post("/forgot-password/email", response_model=AuthMessageResponse)
 def forgot_password_email(
@@ -451,14 +620,26 @@ def forgot_password_email(
     db.add(reset_record)
     db.commit()
 
-    email_status = EmailService.send_password_reset_email(
-        to_email=user.email,
-        full_name=user.full_name,
-        token=raw_token
-    )
+    try:
+        email_status = EmailService.send_password_reset_email(
+            to_email=user.email,
+            full_name=user.full_name,
+            token=raw_token
+        )
+    except Exception as e:
+        logger.error("Password reset email dispatch failed (%s)", type(e).__name__)
+        email_status = {"delivered": False, "is_dev_mode": False}
+
+    is_dev_sim = bool(email_status.get("is_dev_mode") and settings.is_development)
+    delivered = bool(email_status.get("delivered"))
+    if not delivered and not is_dev_sim:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Email delivery service is currently unavailable. Please try again later."
+        )
 
     dev_info = None
-    if email_status.get("is_dev_mode"):
+    if is_dev_sim:
         dev_info = {
             "is_dev_mode": True,
             "reset_url": email_status.get("reset_url"),
@@ -467,9 +648,11 @@ def forgot_password_email(
 
     return AuthMessageResponse(
         success=True,
+        delivered=delivered,
         message=generic_msg,
         dev_info=dev_info
     )
+
 
 @router.post("/reset-password/email", response_model=AuthMessageResponse)
 def reset_password_email(
@@ -478,7 +661,7 @@ def reset_password_email(
 ):
     """
     Module 9: Password Reset Completion (Email Token)
-    Validates token expiration, ensures passwords match strong criteria, and updates hash.
+    Validates token expiration, updates password hash, and invalidates existing sessions.
     """
     if req.new_password != req.confirm_password:
         raise HTTPException(
@@ -518,20 +701,25 @@ def reset_password_email(
     if not user:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found.")
 
-    # Update password securely
+    # Update password securely and invalidate all active sessions
     user.hashed_password = get_password_hash(req.new_password)
     user.failed_login_attempts = 0
     user.locked_until = None
     record.is_used = True
+    _revoke_user_sessions(db, user, bump_token_version=True)
     db.commit()
 
-    # Send confirmation email
-    EmailService.send_password_changed_notification(user.email, user.full_name)
+    # Best-effort confirmation email
+    try:
+        EmailService.send_password_changed_notification(user.email, user.full_name)
+    except Exception as e:
+        logger.error("Password changed notification failed (%s)", type(e).__name__)
 
     return AuthMessageResponse(
         success=True,
         message="Your password has been successfully reset! You can now sign in with your new credentials."
     )
+
 
 @router.post("/forgot-password/mobile", response_model=AuthMessageResponse)
 async def forgot_password_mobile(
@@ -603,10 +791,22 @@ async def forgot_password_mobile(
     db.add(otp_record)
     db.commit()
 
-    sms_res = await sms_provider_instance.send_otp(normalized_phone, otp, purpose="password_reset")
+    try:
+        sms_res = await sms_provider_instance.send_otp(normalized_phone, otp, purpose="password_reset")
+    except Exception as e:
+        logger.error("SMS OTP dispatch failed (%s)", type(e).__name__)
+        sms_res = {"delivered": False, "is_dev_mode": False}
+
+    is_dev_sim = bool(sms_res.get("is_dev_mode") and settings.is_development)
+    delivered = bool(sms_res.get("delivered"))
+    if not delivered and not is_dev_sim:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="SMS delivery service is currently unavailable. Please try again later."
+        )
 
     dev_info = None
-    if sms_res.get("is_dev_mode"):
+    if is_dev_sim:
         dev_info = {
             "is_dev_mode": True,
             "otp": otp,
@@ -615,10 +815,12 @@ async def forgot_password_mobile(
 
     return AuthMessageResponse(
         success=True,
+        delivered=delivered,
         message=generic_msg,
         cooldown_seconds=settings.OTP_RESEND_COOLDOWN_SECONDS,
         dev_info=dev_info
     )
+
 
 @router.post("/verify-otp", response_model=AuthMessageResponse)
 def verify_otp(
@@ -696,6 +898,7 @@ def verify_otp(
         reset_token=raw_reset_token
     )
 
+
 @router.post("/reset-password/mobile", response_model=AuthMessageResponse)
 def reset_password_mobile(
     req: ResetPasswordMobileRequest,
@@ -703,7 +906,7 @@ def reset_password_mobile(
 ):
     """
     Module 9: Password Reset Completion (Mobile OTP Session)
-    Validates reset token issued after OTP verification and updates password securely.
+    Validates reset token issued after OTP verification, updates password, and invalidates active sessions.
     """
     try:
         normalized_phone = normalize_and_validate_indian_phone(req.phone)
@@ -736,7 +939,7 @@ def reset_password_mobile(
 
     now_utc = datetime.now(timezone.utc)
     record_expires = otp_record.expires_at.replace(tzinfo=timezone.utc) if otp_record.expires_at.tzinfo is None else otp_record.expires_at
-    if now_utc > record_expires + timedelta(minutes=10):  # Allow 10 min window to submit new password
+    if now_utc > record_expires + timedelta(minutes=10):
         db.delete(otp_record)
         db.commit()
         raise HTTPException(
@@ -752,21 +955,48 @@ def reset_password_mobile(
     user.failed_login_attempts = 0
     user.locked_until = None
     db.delete(otp_record)
+    _revoke_user_sessions(db, user, bump_token_version=True)
     db.commit()
 
-    EmailService.send_password_changed_notification(user.email, user.full_name)
+    # Best-effort confirmation email
+    try:
+        EmailService.send_password_changed_notification(user.email, user.full_name)
+    except Exception as e:
+        logger.error("Password changed notification failed (%s)", type(e).__name__)
 
     return AuthMessageResponse(
         success=True,
         message="Password reset successfully! You can now log in using your mobile number or email."
     )
 
+
 @router.get("/me", response_model=UserResponse)
 def get_me(user: User = Depends(get_current_user)):
     """Module 9: Returns verified profile details of the authenticated user."""
     return UserResponse.model_validate(user)
 
+
 @router.post("/logout")
-def logout(user: User = Depends(get_current_user)):
-    """Module 9: User Logout endpoint."""
+def logout(
+    logout_in: Optional[LogoutRequest] = Body(default=None),
+    token: Optional[str] = Depends(oauth2_scheme),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Module 9: User Logout endpoint.
+    Revokes the user's active refresh token(s) and current access token.
+    """
+    if logout_in and logout_in.refresh_token:
+        token_h = hash_token(logout_in.refresh_token)
+        db.query(RefreshToken).filter(
+            RefreshToken.user_id == user.id,
+            RefreshToken.token_hash == token_h,
+            RefreshToken.is_revoked == False,
+        ).update({"is_revoked": True})
+    else:
+        _revoke_user_sessions(db, user, bump_token_version=False)
+
+    _revoke_access_token_jti(db, token, user.id)
+    db.commit()
     return {"message": "Successfully logged out."}

@@ -3,7 +3,7 @@ from sqlalchemy.orm import Session
 from typing import List, Dict, Any, Optional
 from datetime import datetime, timezone
 from app.core.database import get_db
-from app.core.deps import get_current_user
+from app.core.deps import get_current_user, verify_trip_ownership
 from app.models.user import User
 from app.models.trip import Trip
 from app.models.expense import Expense
@@ -29,29 +29,9 @@ def get_post_trip_summary(
     Module 11: Generates complete after-travel dossier with AI travelogue,
     budget adherence report, visited places archive, and future trip recommendations.
     """
-    trip = db.query(Trip).filter(Trip.id == trip_id, Trip.user_id == user.id).first()
-    if not trip:
-        # If specific trip isn't saved yet, build a dynamic high-grade summary for preview
-        dummy_trip = Trip(
-            id=trip_id,
-            user_id=user.id,
-            title="Royal Heritage Sojourn",
-            destination="Jaipur, Rajasthan",
-            start_date="2026-10-25",
-            end_date="2026-10-29",
-            total_budget=25000.0,
-            budget_currency="INR",
-            party_type="solo"
-        )
-        expenses = [
-            Expense(category="accommodation", amount=8500.0, currency="INR", description="Boutique Haveli Stay", date="2026-10-25", user_id=user.id),
-            Expense(category="food", amount=4500.0, currency="INR", description="Rajasthani Thalis & Cafes", date="2026-10-26", user_id=user.id),
-            Expense(category="transportation", amount=3200.0, currency="INR", description="Intercity Express & Cabs", date="2026-10-27", user_id=user.id),
-            Expense(category="activity", amount=2100.0, currency="INR", description="Monument entry & guide", date="2026-10-28", user_id=user.id)
-        ]
-        return TravelSummaryService.generate_post_trip_summary(dummy_trip, expenses)
+    trip = verify_trip_ownership(db, trip_id, user)
 
-    expenses = db.query(Expense).filter(Expense.trip_id == trip.id).all()
+    expenses = db.query(Expense).filter(Expense.trip_id == trip.id, Expense.user_id == user.id).all()
     photos_count = db.query(PhotoJournal).filter(PhotoJournal.user_id == user.id).count()
     reviews_count = db.query(Review).filter(Review.user_id == user.id).count()
 
@@ -64,16 +44,17 @@ def get_photo_journal(
     db: Session = Depends(get_db)
 ):
     query = db.query(PhotoJournal).filter(PhotoJournal.user_id == user.id)
-    if trip_id:
-        query = query.filter(PhotoJournal.trip_id == trip_id)
+    if trip_id is not None:
+        trip = verify_trip_ownership(db, trip_id, user)
+        query = query.filter(PhotoJournal.trip_id == trip.id)
     photos = query.order_by(PhotoJournal.id.desc()).all()
 
-    if not photos:
+    if not photos and trip_id is None:
         # Provide sample default travel photos for an inspiring starting state
         samples = [
             PhotoJournal(
                 user_id=user.id,
-                trip_id=trip_id,
+                trip_id=None,
                 caption="Sunrise over Amber Fort ramparts",
                 image_url="https://images.unsplash.com/photo-1599661046289-e31897846e41?auto=format&fit=crop&w=800&q=80",
                 location_name="Amber Fort, Jaipur",
@@ -82,7 +63,7 @@ def get_photo_journal(
             ),
             PhotoJournal(
                 user_id=user.id,
-                trip_id=trip_id,
+                trip_id=None,
                 caption="Intricate jharokhas of Hawa Mahal",
                 image_url="https://images.unsplash.com/photo-1609137144822-7773db874dfa?auto=format&fit=crop&w=800&q=80",
                 location_name="Hawa Mahal, Jaipur",
@@ -91,7 +72,7 @@ def get_photo_journal(
             ),
             PhotoJournal(
                 user_id=user.id,
-                trip_id=trip_id,
+                trip_id=None,
                 caption="Traditional thali dinner experience",
                 image_url="https://images.unsplash.com/photo-1601050690597-df0568f70950?auto=format&fit=crop&w=800&q=80",
                 location_name="Chokhi Dhani, Jaipur",
@@ -112,6 +93,9 @@ def add_photo_journal(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
+    if photo_in.trip_id is not None:
+        verify_trip_ownership(db, photo_in.trip_id, user)
+
     pj = PhotoJournal(
         user_id=user.id,
         trip_id=photo_in.trip_id,

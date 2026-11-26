@@ -1,5 +1,5 @@
 from app.models.user import User, UserPreference
-from app.models.auth import EmailVerificationToken, PasswordResetToken, OTPVerification, RefreshToken
+from app.models.auth import EmailVerificationToken, PasswordResetToken, OTPVerification, RefreshToken, RevokedToken
 from app.models.trip import Trip, TripDay, Activity
 from app.models.destination import Destination, SavedPlace
 from app.models.conversation import Conversation, Message
@@ -15,6 +15,7 @@ __all__ = [
     "PasswordResetToken",
     "OTPVerification",
     "RefreshToken",
+    "RevokedToken",
     "Trip",
     "TripDay",
     "Activity",

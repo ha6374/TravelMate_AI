@@ -3,7 +3,7 @@ from sqlalchemy.orm import Session
 from typing import List, Dict, Any, Optional
 from datetime import datetime, timezone
 from app.core.database import get_db
-from app.core.deps import get_current_user
+from app.core.deps import get_current_user, verify_trip_ownership
 from app.models.user import User
 from app.models.trip import Trip, TripDay, Activity
 from app.schemas.trip import (
@@ -72,16 +72,32 @@ def save_generated_trip(
     start_date = days_data[0].get("date", datetime.now().strftime("%Y-%m-%d")) if days_data else datetime.now().strftime("%Y-%m-%d")
     end_date = days_data[-1].get("date", datetime.now().strftime("%Y-%m-%d")) if days_data else start_date
 
+    raw_budget = trip_data.get("estimated_total_cost", trip_data.get("total_budget", 20000.0))
+    try:
+        total_budget = float(raw_budget)
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Invalid trip budget value.")
+    if total_budget <= 0:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Trip budget must be greater than zero.")
+
+    raw_group_size = trip_data.get("group_size", 1)
+    try:
+        group_size = int(raw_group_size)
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Invalid group size.")
+    if group_size <= 0:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Group size must be positive.")
+
     trip = Trip(
         user_id=user.id,
         title=title,
         destination=dest,
         start_date=start_date,
         end_date=end_date,
-        total_budget=float(trip_data.get("estimated_total_cost", 20000.0)),
+        total_budget=total_budget,
         budget_currency="INR",
         party_type=trip_data.get("party_type", "solo"),
-        group_size=trip_data.get("group_size", 1),
+        group_size=group_size,
         status="planning",
         cover_image_url="https://images.unsplash.com/photo-1599661046289-e31897846e41?auto=format&fit=crop&w=800&q=80",
         ai_generated=trip_data
@@ -137,9 +153,7 @@ def get_trip_details(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    trip = db.query(Trip).filter(Trip.id == trip_id, Trip.user_id == user.id).first()
-    if not trip:
-        raise HTTPException(status_code=404, detail="Trip not found")
+    trip = verify_trip_ownership(db, trip_id, user)
     return TripResponse.model_validate(trip)
 
 @router.delete("/{trip_id}")
@@ -148,9 +162,7 @@ def delete_trip(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    trip = db.query(Trip).filter(Trip.id == trip_id, Trip.user_id == user.id).first()
-    if not trip:
-        raise HTTPException(status_code=404, detail="Trip not found")
+    trip = verify_trip_ownership(db, trip_id, user)
     db.delete(trip)
     db.commit()
     return {"message": "Trip deleted successfully"}

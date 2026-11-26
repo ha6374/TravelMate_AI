@@ -3,7 +3,7 @@ from sqlalchemy.orm import Session
 from typing import List, Optional
 from datetime import datetime, timezone
 from app.core.database import get_db
-from app.core.deps import get_current_user
+from app.core.deps import get_current_user, verify_trip_ownership
 from app.models.user import User
 from app.models.trip import Trip
 from app.models.expense import Expense
@@ -31,12 +31,11 @@ def get_budget_summary(
     total_budget = 35000.0
     currency = "INR"
 
-    if trip_id:
-        query = query.filter(Expense.trip_id == trip_id)
-        trip = db.query(Trip).filter(Trip.id == trip_id, Trip.user_id == user.id).first()
-        if trip:
-            total_budget = trip.total_budget
-            currency = trip.budget_currency
+    if trip_id is not None:
+        trip = verify_trip_ownership(db, trip_id, user)
+        query = query.filter(Expense.trip_id == trip.id)
+        total_budget = trip.total_budget
+        currency = trip.budget_currency
 
     expenses = query.order_by(Expense.date.desc()).all()
     return BudgetAssistantService.calculate_budget_summary(total_budget, expenses, trip_id, currency)
@@ -48,8 +47,9 @@ def get_expenses(
     db: Session = Depends(get_db)
 ):
     query = db.query(Expense).filter(Expense.user_id == user.id)
-    if trip_id:
-        query = query.filter(Expense.trip_id == trip_id)
+    if trip_id is not None:
+        trip = verify_trip_ownership(db, trip_id, user)
+        query = query.filter(Expense.trip_id == trip.id)
     expenses = query.order_by(Expense.date.desc(), Expense.id.desc()).all()
     return [ExpenseResponse.model_validate(e) for e in expenses]
 
@@ -59,6 +59,9 @@ def create_expense(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
+    if exp_in.trip_id is not None:
+        verify_trip_ownership(db, exp_in.trip_id, user)
+
     expense = Expense(
         trip_id=exp_in.trip_id,
         user_id=user.id,

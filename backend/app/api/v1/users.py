@@ -3,6 +3,7 @@ from sqlalchemy.orm import Session
 from typing import List, Dict, Any
 from app.core.database import get_db
 from app.core.deps import get_current_user
+from app.core.security import normalize_and_validate_indian_phone
 from app.models.user import User, UserPreference
 from app.models.trip import Trip
 from app.models.destination import SavedPlace
@@ -18,9 +19,26 @@ def update_profile(
     db: Session = Depends(get_db)
 ):
     if user_in.full_name is not None:
-        user.full_name = user_in.full_name
+        user.full_name = user_in.full_name.strip()
     if user_in.phone is not None:
-        user.phone = user_in.phone
+        try:
+            normalized_phone = normalize_and_validate_indian_phone(user_in.phone)
+        except ValueError as ve:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(ve))
+
+        if normalized_phone != user.phone:
+            existing_phone = (
+                db.query(User)
+                .filter(User.phone == normalized_phone, User.id != user.id)
+                .first()
+            )
+            if existing_phone:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="An account with this mobile number is already registered."
+                )
+            user.phone = normalized_phone
+            user.is_phone_verified = False
     if user_in.avatar_url is not None:
         user.avatar_url = user_in.avatar_url
 

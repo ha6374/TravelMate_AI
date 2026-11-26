@@ -24,41 +24,42 @@ async def lifespan(app: FastAPI):
     # 2. Database seeding
     db = SessionLocal()
     try:
-        demo_user = db.query(User).filter(User.email == "demo@travelmate.ai").first()
-        if not demo_user:
-            demo_user = User(
-                email="demo@travelmate.ai",
-                hashed_password=get_password_hash("password123"),
-                full_name="Alex Traveler",
-                phone="+919876543210",
-                role="traveler",
-                is_active=True,
-                is_verified=True,
-                is_phone_verified=True,
-                avatar_url="https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=300&q=80"
-            )
-            db.add(demo_user)
-            db.commit()
-            db.refresh(demo_user)
-
-            pref = UserPreference(
-                user_id=demo_user.id,
-                travel_style="balanced",
-                diet_preference="vegetarian",
-                default_budget_level="moderate",
-                language="en",
-                theme="light"
-            )
-            db.add(pref)
-            db.commit()
-            logger.info("Default demo traveler seeded: demo@travelmate.ai / password123")
-        else:
-            # Ensure demo user is active & verified
-            if not demo_user.is_verified or not demo_user.is_active or demo_user.phone != "+919876543210":
-                demo_user.is_verified = True
-                demo_user.is_active = True
-                demo_user.phone = "+919876543210"
+        if settings.allow_demo_account:
+            demo_user = db.query(User).filter(User.email == "demo@travelmate.ai").first()
+            if not demo_user:
+                demo_user = User(
+                    email="demo@travelmate.ai",
+                    hashed_password=get_password_hash("password123"),
+                    full_name="Alex Traveler",
+                    phone="+919876543210",
+                    role="traveler",
+                    is_active=True,
+                    is_verified=True,
+                    is_phone_verified=True,
+                    avatar_url="https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=300&q=80"
+                )
+                db.add(demo_user)
                 db.commit()
+                db.refresh(demo_user)
+
+                pref = UserPreference(
+                    user_id=demo_user.id,
+                    travel_style="balanced",
+                    diet_preference="vegetarian",
+                    default_budget_level="moderate",
+                    language="en",
+                    theme="light"
+                )
+                db.add(pref)
+                db.commit()
+                logger.info("Default demo traveler seeded for development mode.")
+            else:
+                # Ensure demo user is active & verified in development mode
+                if not demo_user.is_verified or not demo_user.is_active or demo_user.phone != "+919876543210":
+                    demo_user.is_verified = True
+                    demo_user.is_active = True
+                    demo_user.phone = "+919876543210"
+                    db.commit()
 
         # Seed curated Indian destinations if table empty
         if db.query(Destination).count() == 0:

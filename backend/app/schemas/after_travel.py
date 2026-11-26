@@ -1,14 +1,16 @@
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 from typing import Optional, List, Dict, Any
 from datetime import datetime
 
+
 class PhotoJournalCreate(BaseModel):
     trip_id: Optional[int] = None
-    caption: str
-    image_url: str
+    caption: str = Field(..., min_length=1)
+    image_url: str = Field(..., min_length=1)
     location_name: Optional[str] = None
     date_taken: Optional[str] = None
     tags: List[str] = []
+
 
 class PhotoJournalResponse(BaseModel):
     id: int
@@ -22,12 +24,14 @@ class PhotoJournalResponse(BaseModel):
     created_at: datetime
     model_config = ConfigDict(from_attributes=True)
 
+
 class ReviewCreate(BaseModel):
     destination_id: Optional[int] = None
-    place_name: str
-    rating: float
+    place_name: str = Field(..., min_length=1)
+    rating: float = Field(..., ge=1.0, le=5.0)
     comment: Optional[str] = None
     photos: List[str] = []
+
 
 class ReviewResponse(BaseModel):
     id: int
@@ -40,12 +44,14 @@ class ReviewResponse(BaseModel):
     created_at: datetime
     model_config = ConfigDict(from_attributes=True)
 
+
 class VisitedPlaceSummary(BaseModel):
     name: str
     category: str
     visit_date: str
     rating_given: Optional[float] = None
     highlights: str
+
 
 class PostTripSummaryResponse(BaseModel):
     trip_id: int

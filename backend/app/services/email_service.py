@@ -2,10 +2,11 @@ import logging
 import smtplib
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
-from typing import Dict, Any, Optional
+from typing import Dict, Any
 from app.core.config import settings
 
 logger = logging.getLogger("travelmate.email_service")
+
 
 class EmailService:
     @classmethod
@@ -14,7 +15,7 @@ class EmailService:
 
     @classmethod
     def _send_smtp(cls, to_email: str, subject: str, html_body: str, plain_body: str) -> Dict[str, Any]:
-        """Sends an actual email via configured SMTP server."""
+        """Sends an actual email via configured SMTP server without raising unhandled errors."""
         msg = MIMEMultipart("alternative")
         msg["Subject"] = subject
         msg["From"] = f"{settings.SMTP_FROM_NAME} <{settings.SMTP_FROM_EMAIL}>"
@@ -29,22 +30,52 @@ class EmailService:
                     server.starttls()
                 server.login(settings.SMTP_USERNAME, settings.SMTP_PASSWORD)
                 server.send_message(msg)
-            logger.info(f"Email successfully delivered via SMTP to {to_email}")
+            logger.info("Email successfully delivered via SMTP (subject=%s)", subject)
             return {
                 "delivered": True,
                 "is_dev_mode": False,
                 "provider": "smtp",
-                "message": f"Verification email delivered to {to_email}"
+                "message": f"Email delivered to {to_email}"
             }
         except Exception as e:
-            logger.error(f"Failed to deliver email via SMTP to {to_email}: {e}")
-            raise RuntimeError(f"SMTP delivery error: {str(e)}")
+            logger.error(
+                "Failed to deliver email via SMTP (host=%s, error_type=%s)",
+                settings.SMTP_HOST,
+                type(e).__name__,
+            )
+            return {
+                "delivered": False,
+                "is_dev_mode": False,
+                "provider": "smtp",
+                "error": "Email delivery service is currently unavailable.",
+                "message": "Failed to deliver email via SMTP."
+            }
+
+    @classmethod
+    def _handle_unconfigured(cls, subject: str, url_key: str, url_value: str) -> Dict[str, Any]:
+        if settings.is_development:
+            logger.info("[DEV_MODE_EMAIL_SIMULATION] Simulated email dispatch (subject=%s)", subject)
+            return {
+                "delivered": False,
+                "is_dev_mode": True,
+                "provider": "console_dev",
+                url_key: url_value if settings.DEBUG else None,
+                "message": "Development mode: SMTP credentials not set. Email simulated."
+            }
+        logger.error("Email delivery failed: SMTP is not configured in non-development environment.")
+        return {
+            "delivered": False,
+            "is_dev_mode": False,
+            "provider": "unconfigured",
+            "error": "Email delivery service is not configured.",
+            "message": "Email delivery service is not configured."
+        }
 
     @classmethod
     def send_verification_email(cls, to_email: str, full_name: str, token: str) -> Dict[str, Any]:
         verify_url = f"{settings.FRONTEND_URL}/verify-email?token={token}"
         subject = "Verify Your TravelMate AI Account"
-        
+
         plain_body = f"""Hello {full_name},
 
 Welcome to TravelMate AI — Explore Smarter. Travel Better.
@@ -87,27 +118,13 @@ If you did not sign up for TravelMate AI, please ignore this email.
 
         if cls.is_smtp_configured():
             return cls._send_smtp(to_email, subject, html_body, plain_body)
-        else:
-            logger.info(
-                f"[DEV_MODE_EMAIL_SIMULATION] SMTP not configured. Simulating verification email.\n"
-                f"  Recipient: {to_email}\n"
-                f"  Subject: {subject}\n"
-                f"  Verification URL: {verify_url}\n"
-                f"  Token: {token}"
-            )
-            return {
-                "delivered": False,
-                "is_dev_mode": True,
-                "provider": "console_dev",
-                "verification_url": verify_url if settings.DEBUG else None,
-                "message": "Development mode: SMTP credentials not set. Verification link logged to server console."
-            }
+        return cls._handle_unconfigured(subject, "verification_url", verify_url)
 
     @classmethod
     def send_password_reset_email(cls, to_email: str, full_name: str, token: str) -> Dict[str, Any]:
         reset_url = f"{settings.FRONTEND_URL}/reset-password?token={token}"
         subject = "Reset Your TravelMate AI Password"
-        
+
         plain_body = f"""Hello {full_name},
 
 We received a request to reset your TravelMate AI account password.
@@ -149,21 +166,7 @@ If you did not request a password reset, please secure your account immediately.
 
         if cls.is_smtp_configured():
             return cls._send_smtp(to_email, subject, html_body, plain_body)
-        else:
-            logger.info(
-                f"[DEV_MODE_EMAIL_SIMULATION] SMTP not configured. Simulating password reset email.\n"
-                f"  Recipient: {to_email}\n"
-                f"  Subject: {subject}\n"
-                f"  Reset URL: {reset_url}\n"
-                f"  Token: {token}"
-            )
-            return {
-                "delivered": False,
-                "is_dev_mode": True,
-                "provider": "console_dev",
-                "reset_url": reset_url if settings.DEBUG else None,
-                "message": "Development mode: SMTP credentials not set. Password reset link logged to server console."
-            }
+        return cls._handle_unconfigured(subject, "reset_url", reset_url)
 
     @classmethod
     def send_password_changed_notification(cls, to_email: str, full_name: str) -> Dict[str, Any]:
@@ -180,6 +183,8 @@ If you did not request a password reset, please secure your account immediately.
         """
         if cls.is_smtp_configured():
             return cls._send_smtp(to_email, subject, html_body, plain_body)
-        else:
-            logger.info(f"[DEV_MODE_EMAIL_SIMULATION] Password changed notification simulated for {to_email}")
+        if settings.is_development:
+            logger.info("[DEV_MODE_EMAIL_SIMULATION] Password changed notification simulated.")
             return {"delivered": False, "is_dev_mode": True, "provider": "console_dev"}
+        logger.warning("Password changed notification skipped: SMTP is not configured.")
+        return {"delivered": False, "is_dev_mode": False, "provider": "unconfigured"}

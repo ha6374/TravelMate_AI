@@ -17,6 +17,7 @@ class User(Base):
     is_phone_verified = Column(Boolean, default=False)
     failed_login_attempts = Column(Integer, default=0)
     locked_until = Column(DateTime, nullable=True)
+    token_version = Column(Integer, default=0, nullable=False)
     avatar_url = Column(String, nullable=True)
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
     

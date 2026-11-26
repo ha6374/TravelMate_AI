@@ -1,5 +1,6 @@
 import logging
 from sqlalchemy import inspect, text
+from app.core.config import settings
 from app.core.database import engine, Base
 # Import all models to ensure metadata is complete
 import app.models  # noqa
@@ -24,8 +25,9 @@ def run_db_migrations():
             if "is_verified" not in columns:
                 logger.info("Adding column 'is_verified' to users table")
                 conn.execute(text("ALTER TABLE users ADD COLUMN is_verified BOOLEAN DEFAULT 0"))
-                # Mark existing demo user as verified
-                conn.execute(text("UPDATE users SET is_verified = 1 WHERE email = 'demo@travelmate.ai'"))
+                if settings.allow_demo_account:
+                    # Mark existing demo user as verified in development only
+                    conn.execute(text("UPDATE users SET is_verified = 1 WHERE email = 'demo@travelmate.ai'"))
                 conn.commit()
 
             if "is_phone_verified" not in columns:
@@ -41,6 +43,11 @@ def run_db_migrations():
             if "locked_until" not in columns:
                 logger.info("Adding column 'locked_until' to users table")
                 conn.execute(text("ALTER TABLE users ADD COLUMN locked_until DATETIME DEFAULT NULL"))
+                conn.commit()
+
+            if "token_version" not in columns:
+                logger.info("Adding column 'token_version' to users table")
+                conn.execute(text("ALTER TABLE users ADD COLUMN token_version INTEGER DEFAULT 0"))
                 conn.commit()
 
             # Ensure phone column index exists
