@@ -42,8 +42,15 @@ def update_profile(
     if user_in.avatar_url is not None:
         user.avatar_url = user_in.avatar_url
 
-    db.commit()
-    db.refresh(user)
+    try:
+        db.commit()
+        db.refresh(user)
+    except Exception:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Unable to update profile."
+        )
     return UserResponse.model_validate(user)
 
 @router.get("/preferences", response_model=UserPreferenceResponse)
@@ -55,8 +62,15 @@ def get_preferences(
     if not pref:
         pref = UserPreference(user_id=user.id)
         db.add(pref)
-        db.commit()
-        db.refresh(pref)
+        try:
+            db.commit()
+            db.refresh(pref)
+        except Exception:
+            db.rollback()
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="Unable to load preferences."
+            )
     return UserPreferenceResponse.model_validate(pref)
 
 @router.put("/preferences", response_model=UserPreferenceResponse)
@@ -73,8 +87,15 @@ def update_preferences(
     for field, val in pref_in.model_dump(exclude_unset=True).items():
         setattr(pref, field, val)
 
-    db.commit()
-    db.refresh(pref)
+    try:
+        db.commit()
+        db.refresh(pref)
+    except Exception:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Unable to update preferences."
+        )
     return UserPreferenceResponse.model_validate(pref)
 
 @router.get("/dashboard")
@@ -82,11 +103,13 @@ def get_personal_dashboard(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ) -> Dict[str, Any]:
-    trips = db.query(Trip).filter(Trip.user_id == user.id).all()
+    trips = db.query(Trip).filter(Trip.user_id == user.id).order_by(Trip.id.desc()).all()
     saved_places = db.query(SavedPlace).filter(SavedPlace.user_id == user.id).all()
     expenses = db.query(Expense).filter(Expense.user_id == user.id).all()
 
-    total_spent = sum([e.amount for e in expenses])
+    inr_expenses = [e for e in expenses if (e.currency or "INR").upper() == "INR"]
+    total_spent = round(sum(float(e.amount) for e in inr_expenses), 2)
+    excluded_currency_count = len(expenses) - len(inr_expenses)
     upcoming_trips = [t for t in trips if t.status in ("planning", "active")]
     completed_trips = [t for t in trips if t.status == "completed"]
 
@@ -99,6 +122,7 @@ def get_personal_dashboard(
             "completed_trips_count": len(completed_trips),
             "saved_places_count": len(saved_places),
             "total_spent_inr": total_spent,
+            "excluded_currency_expense_count": excluded_currency_count,
             "currency": "INR"
         },
         "recent_trips": [

@@ -21,10 +21,14 @@ export const SOSModal: React.FC = () => {
 
   if (!isSOSModalOpen) return null;
 
-  const lat = currentLocation?.latitude || 28.6139;
-  const lng = currentLocation?.longitude || 77.2090;
+  const lat = currentLocation?.latitude;
+  const lng = currentLocation?.longitude;
 
   const handleTriggerSOS = async () => {
+    if (lat == null || lng == null) {
+      setSosError('Device location is unavailable. Enable location access, or call 112 directly.');
+      return;
+    }
     setIsSending(true);
     setSosError(null);
     try {
@@ -32,31 +36,17 @@ export const SOSModal: React.FC = () => {
       setSosResult(data);
       setSosSent(true);
 
-      const externalSent = Boolean(
-        data?.sms_sent === true ||
-          data?.email_sent === true ||
-          data?.external_delivery_status === 'sent'
-      );
-
-      if (externalSent) {
-        addToast({
-          type: 'success',
-          title: 'SOS Notification Sent',
-          message: 'Emergency alert and GPS coordinates were transmitted to your registered contacts.',
-        });
-      } else {
-        addToast({
-          type: 'warning',
-          title: 'SOS Recorded Locally — External SMS/Email Unavailable',
-          message:
-            'Your GPS payload was logged, but automated SMS/email dispatch is not configured. Please dial 112 or share on WhatsApp.',
-        });
-      }
+      addToast({
+        type: 'warning',
+        title: 'SOS Not Dispatched',
+        message:
+          'No alert was sent or saved. Your emergency message was only prepared. Call 112 directly or share the message yourself.',
+      });
     } catch (e: any) {
       const status = e?.response?.status;
       const errMsg =
         status === 401
-          ? 'Sign in required to log SOS with your saved emergency contacts. No alert was sent — please dial 112 directly or share on WhatsApp below.'
+          ? 'Sign in is required to prepare an SOS message. No alert was sent. Please dial 112 directly if you need emergency assistance.'
           : e?.response?.data?.detail ||
             'Could not reach the SOS backend service. No emergency alert was sent — please dial 112 directly or share via WhatsApp.';
       setSosSent(false);
@@ -64,7 +54,7 @@ export const SOSModal: React.FC = () => {
       setSosError(errMsg);
       addToast({
         type: 'error',
-        title: 'SOS Delivery Failed',
+        title: 'SOS Request Failed',
         message: errMsg,
       });
     } finally {
@@ -74,13 +64,16 @@ export const SOSModal: React.FC = () => {
 
   const handleShareWhatsApp = async () => {
     try {
+      if (lat == null || lng == null) {
+        setSosError('Device location is unavailable. Enable location access before sharing.');
+        return;
+      }
       const res = await api.shareLocation(lat, lng);
       if (res.whatsapp_url) {
         window.open(res.whatsapp_url, '_blank');
       }
     } catch (e) {
-      const fallbackUrl = `https://api.whatsapp.com/send?text=EMERGENCY%20SOS!%20My%20location:%20https://maps.google.com/?q=${lat},${lng}`;
-      window.open(fallbackUrl, '_blank');
+      setSosError('Could not prepare the location-sharing link. Please try again.');
     }
   };
 
@@ -123,7 +116,7 @@ export const SOSModal: React.FC = () => {
                 Emergency SOS Assistance
               </h2>
               <p className="text-xs text-red-100 font-medium truncate">
-                Instant First-Responder & Guardian Alert System
+                Emergency assistance and manual alert preparation
               </p>
             </div>
           </div>
@@ -155,17 +148,17 @@ export const SOSModal: React.FC = () => {
           {!sosSent ? (
             <div className="text-center space-y-4">
               <p className="text-sm text-brand-muted dark:text-dark-muted">
-                Tap below to prepare your live GPS SOS payload for registered emergency guardians
-                and log incident coordinates.
+                Tap below to prepare an emergency message using your device coordinates.
+                TravelMate AI does not automatically send alerts to contacts or emergency services.
               </p>
               <button
                 type="button"
                 onClick={handleTriggerSOS}
-                disabled={isSending}
+                disabled={isSending || lat == null || lng == null}
                 className="w-full py-4 px-4 rounded-xl bg-red-600 hover:bg-red-700 disabled:opacity-60 text-white font-extrabold text-sm sm:text-base transition-colors flex items-center justify-center gap-2 cursor-pointer"
               >
                 <AlertOctagon className="w-5 h-5 shrink-0" />
-                <span>{isSending ? 'PREPARING SOS...' : 'TRIGGER IMMEDIATE SOS'}</span>
+                <span>{isSending ? 'PREPARING SOS...' : 'PREPARE SOS MESSAGE'}</span>
               </button>
             </div>
           ) : (
@@ -176,12 +169,12 @@ export const SOSModal: React.FC = () => {
                   <h4 className="font-bold text-sm">
                     {externalDelivered
                       ? 'SOS Notification Dispatched'
-                      : 'SOS Logged Locally (External SMS/Email Delivery Unavailable)'}
+                      : 'SOS Not Dispatched'}
                   </h4>
                   <p className="text-xs leading-relaxed">
                     {externalDelivered
-                      ? `Your GPS (${lat.toFixed(4)}, ${lng.toFixed(4)}) was sent to ${sosResult?.notified_contacts_count ?? 0} contact(s).`
-                      : `Your GPS (${lat.toFixed(4)}, ${lng.toFixed(4)}) and SOS payload were recorded by the backend (${sosResult?.notified_contacts_count ?? 0} registered contact(s) listed), but automated external SMS/email/police dispatch is not configured. Please dial 112 directly or share via WhatsApp below.`}
+                      ? 'The configured provider reports successful delivery.'
+                      : `No alert was sent. Your message was prepared with coordinates (${lat?.toFixed(4)}, ${lng?.toFixed(4)}). Call 112 directly if you need emergency assistance.`}
                   </p>
                 </div>
               </div>
@@ -206,7 +199,7 @@ export const SOSModal: React.FC = () => {
           {/* Direct Emergency Helplines */}
           <div className="space-y-3">
             <h4 className="text-xs font-bold uppercase tracking-wider text-brand-muted dark:text-dark-muted">
-              Instant One-Touch Helplines (India 24x7)
+              Emergency Helplines
             </h4>
             <div className="grid grid-cols-1 xs:grid-cols-2 gap-2.5">
               <a
@@ -220,38 +213,6 @@ export const SOSModal: React.FC = () => {
                 <PhoneCall className="w-4 h-4 text-red-600 dark:text-red-400" />
               </a>
 
-              <a
-                href="tel:100"
-                className="p-3 rounded-xl bg-brand-bg dark:bg-dark-subtle border border-brand-border dark:border-dark-border hover:border-brand-blue transition-colors flex items-center justify-between min-h-[56px]"
-              >
-                <div>
-                  <span className="text-[11px] text-brand-muted dark:text-dark-muted block font-medium">Police Control</span>
-                  <span className="font-extrabold text-base text-brand-blue dark:text-blue-400">100</span>
-                </div>
-                <PhoneCall className="w-4 h-4 text-brand-blue dark:text-blue-400" />
-              </a>
-
-              <a
-                href="tel:108"
-                className="p-3 rounded-xl bg-brand-bg dark:bg-dark-subtle border border-brand-border dark:border-dark-border hover:border-emerald-500 transition-colors flex items-center justify-between min-h-[56px]"
-              >
-                <div>
-                  <span className="text-[11px] text-brand-muted dark:text-dark-muted block font-medium">Medical / Ambulance</span>
-                  <span className="font-extrabold text-base text-emerald-700 dark:text-emerald-400">108</span>
-                </div>
-                <PhoneCall className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-              </a>
-
-              <a
-                href="tel:1363"
-                className="p-3 rounded-xl bg-brand-bg dark:bg-dark-subtle border border-brand-border dark:border-dark-border hover:border-brand-teal transition-colors flex items-center justify-between min-h-[56px]"
-              >
-                <div>
-                  <span className="text-[11px] text-brand-muted dark:text-dark-muted block font-medium">Tourist Helpline (24x7)</span>
-                  <span className="font-extrabold text-base text-teal-700 dark:text-brand-teal">1363</span>
-                </div>
-                <PhoneCall className="w-4 h-4 text-teal-700 dark:text-brand-teal" />
-              </a>
             </div>
           </div>
 
@@ -263,7 +224,7 @@ export const SOSModal: React.FC = () => {
               className="flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-colors cursor-pointer"
             >
               <Share2 className="w-3.5 h-3.5" />
-              <span>Share Live Location on WhatsApp</span>
+              <span>Share Static Location on WhatsApp</span>
             </button>
 
             <button

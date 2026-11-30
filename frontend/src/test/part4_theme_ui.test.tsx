@@ -94,7 +94,7 @@ describe('Part 4 UI/UX Redesign, Theme System & Dashboard Data Integrity', () =>
       renderWithProviders(<SettingsModal />);
 
       await waitFor(() => {
-        expect(screen.getByText(/Live Integration Health Status/i)).toBeInTheDocument();
+        expect(screen.getByText(/Integration Health Status/i)).toBeInTheDocument();
       });
 
       const selector = screen.getByRole('group', { name: /Settings theme selector/i });
@@ -196,7 +196,7 @@ describe('Part 4 UI/UX Redesign, Theme System & Dashboard Data Integrity', () =>
       expect(screen.queryByText('94 / 100')).not.toBeInTheDocument();
     });
 
-    it('renders real weather summary, safety info, and recommendations from backend', async () => {
+    it('renders destination weather and recommendations without inventing device safety data', async () => {
       mockedApi.getDashboard.mockResolvedValue({
         user_name: 'Rohan Sharma',
         stats: {
@@ -246,16 +246,6 @@ describe('Part 4 UI/UX Redesign, Theme System & Dashboard Data Integrity', () =>
       mockedApi.getDestinationRecommendations.mockResolvedValue([
         { id: 1, name: 'Udaipur', tagline: 'City of Lakes' },
       ]);
-      mockedApi.getSafetyHub.mockResolvedValue({
-        user_location: { latitude: 28.61, longitude: 77.2 },
-        status: 'SAFE',
-        location_safety_score: 91,
-        safety_advisory: 'Normal travel conditions.',
-        emergency_ai_guidance: 'Dial 112 in emergency.',
-        hospitals: [],
-        police_stations: [],
-        helplines: [],
-      });
       mockedApi.getExpenses.mockResolvedValue([
         {
           id: 11,
@@ -273,10 +263,12 @@ describe('Part 4 UI/UX Redesign, Theme System & Dashboard Data Integrity', () =>
       await waitFor(() => {
         expect(screen.getByText('Jaipur, Rajasthan')).toBeInTheDocument();
         expect(screen.getByText('26°C')).toBeInTheDocument();
-        expect(screen.getByText('SAFE (91/100)')).toBeInTheDocument();
+        expect(screen.queryByText('SAFE (91/100)')).not.toBeInTheDocument();
         expect(screen.getByText('Udaipur')).toBeInTheDocument();
         expect(screen.getByText(/Expense logged: Heritage Dinner/i)).toBeInTheDocument();
       });
+
+      expect(mockedApi.getSafetyHub).not.toHaveBeenCalled();
     });
   });
 });

@@ -20,14 +20,23 @@ import { TripPlanRequest } from '../types';
 import { MapViewer, MarkerPoint } from '../components/common/MapViewer';
 import { useUIStore } from '../store/uiStore';
 
+const getDateInputValue = (offsetDays = 0) => {
+  const date = new Date();
+  date.setDate(date.getDate() + offsetDays);
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+};
+
 export const TripPlannerPage: React.FC = () => {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const { addToast } = useUIStore();
 
-  const [destination, setDestination] = useState(searchParams.get('destination') || 'Jaipur, Rajasthan');
-  const [startDate, setStartDate] = useState('2026-11-15');
-  const [endDate, setEndDate] = useState('2026-11-18');
+  const [destination, setDestination] = useState(searchParams.get('destination') || '');
+  const [startDate, setStartDate] = useState(getDateInputValue());
+  const [endDate, setEndDate] = useState(getDateInputValue(3));
   const [budget, setBudget] = useState(25000);
   const [partyType, setPartyType] = useState<'solo' | 'couple' | 'family' | 'group'>('solo');
   const [groupSize, setGroupSize] = useState(1);
@@ -60,6 +69,11 @@ export const TripPlannerPage: React.FC = () => {
   };
 
   const handleGeneratePlan = async () => {
+    if (!destination.trim()) {
+      setPlanError('Please enter a destination before generating your itinerary.');
+      return;
+    }
+
     setIsGenerating(true);
     setPlanError(null);
     try {
@@ -126,7 +140,20 @@ export const TripPlannerPage: React.FC = () => {
     if (!itinerary) return;
     setIsSaving(true);
     try {
-      const saved = await api.saveTrip(itinerary);
+      const savePayload = {
+        ...itinerary,
+        title: itinerary.title?.trim() || `${destination.trim()} Trip`,
+        destination: itinerary.destination || destination.trim(),
+        start_date: itinerary.days?.[0]?.date || startDate,
+        end_date: itinerary.days?.[itinerary.days.length - 1]?.date || endDate,
+        budget,
+        budget_currency: 'INR',
+        party_type: partyType,
+        group_size: groupSize,
+        notes: itinerary.notes ?? null,
+      };
+
+      const saved = await api.saveTrip(savePayload);
       try {
         confetti({ particleCount: 80, spread: 60, origin: { y: 0.6 } });
       } catch {
@@ -152,19 +179,30 @@ export const TripPlannerPage: React.FC = () => {
   const currentDayActivities =
     itinerary?.days?.find((d: any) => d.day_number === expandedDay)?.activities || [];
 
-  const mapMarkers: MarkerPoint[] = currentDayActivities.map((act: any, idx: number) => ({
-    id: idx + 1,
-    title: act.title,
-    latitude: act.latitude || 26.9124,
-    longitude: act.longitude || 75.7873,
-    address: act.location_name,
-    category: act.category,
-    isVegetarian: dietary === 'vegetarian' || act.title.toLowerCase().includes('veg'),
-  }));
+  const mapMarkers: MarkerPoint[] = currentDayActivities
+    .filter((act: any) =>
+      Number.isFinite(Number(act.latitude)) &&
+      Number.isFinite(Number(act.longitude)) &&
+      act.latitude !== null &&
+      act.longitude !== null &&
+      Number(act.latitude) >= -90 &&
+      Number(act.latitude) <= 90 &&
+      Number(act.longitude) >= -180 &&
+      Number(act.longitude) <= 180 &&
+      act.location_verified === true
+    )
+    .map((act: any, idx: number) => ({
+      id: idx + 1,
+      title: act.title,
+      latitude: Number(act.latitude),
+      longitude: Number(act.longitude),
+      address: act.location_name,
+      category: act.category,
+    }));
 
   const mapCenter = mapMarkers.length > 0
     ? { latitude: mapMarkers[0].latitude, longitude: mapMarkers[0].longitude }
-    : { latitude: 26.9124, longitude: 75.7873 };
+    : null;
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-6">
@@ -468,12 +506,19 @@ export const TripPlannerPage: React.FC = () => {
               </span>
               <span className="text-brand-muted dark:text-dark-muted">{mapMarkers.length} Sights Plotted</span>
             </div>
-            <MapViewer
-              center={mapCenter}
-              markers={mapMarkers}
-              zoom={13}
-              height="280px"
-            />
+            {mapCenter ? (
+              <MapViewer
+                center={mapCenter}
+                markers={mapMarkers}
+                zoom={13}
+                height="280px"
+              />
+            ) : (
+              <div className="rounded-xl border border-brand-border dark:border-dark-border bg-brand-bg dark:bg-dark-subtle p-5 text-sm text-brand-muted dark:text-dark-muted">
+                Map locations are unavailable because itinerary activities
+                have not yet been verified against a location provider.
+              </div>
+            )}
           </div>
 
           {/* Day-by-Day Accordion Schedule */}

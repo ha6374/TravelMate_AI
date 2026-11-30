@@ -36,9 +36,20 @@ def get_budget_summary(
         query = query.filter(Expense.trip_id == trip.id)
         total_budget = trip.total_budget
         currency = trip.budget_currency
+    else:
+        query = query.filter(Expense.trip_id.is_(None))
 
     expenses = query.order_by(Expense.date.desc()).all()
-    return BudgetAssistantService.calculate_budget_summary(total_budget, expenses, trip_id, currency)
+
+    try:
+        return BudgetAssistantService.calculate_budget_summary(
+            total_budget, expenses, trip_id, currency
+        )
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc)
+        )
 
 @router.get("/expenses", response_model=List[ExpenseResponse])
 def get_expenses(
@@ -50,6 +61,8 @@ def get_expenses(
     if trip_id is not None:
         trip = verify_trip_ownership(db, trip_id, user)
         query = query.filter(Expense.trip_id == trip.id)
+    else:
+        query = query.filter(Expense.trip_id.is_(None))
     expenses = query.order_by(Expense.date.desc(), Expense.id.desc()).all()
     return [ExpenseResponse.model_validate(e) for e in expenses]
 
@@ -74,10 +87,17 @@ def create_expense(
         notes=exp_in.notes,
         receipt_url=exp_in.receipt_url
     )
-    db.add(expense)
-    db.commit()
-    db.refresh(expense)
-    return ExpenseResponse.model_validate(expense)
+    try:
+        db.add(expense)
+        db.commit()
+        db.refresh(expense)
+        return ExpenseResponse.model_validate(expense)
+    except Exception:
+        db.rollback()
+        raise HTTPException(
+            status_code=500,
+            detail="Could not save expense. Please try again."
+        )
 
 @router.put("/expenses/{expense_id}", response_model=ExpenseResponse)
 def update_expense(
@@ -98,9 +118,16 @@ def update_expense(
         if val is not None:
             setattr(expense, field, val)
 
-    db.commit()
-    db.refresh(expense)
-    return ExpenseResponse.model_validate(expense)
+    try:
+        db.commit()
+        db.refresh(expense)
+        return ExpenseResponse.model_validate(expense)
+    except Exception:
+        db.rollback()
+        raise HTTPException(
+            status_code=500,
+            detail="Could not update expense. Please try again."
+        )
 
 @router.delete("/expenses/{expense_id}")
 def delete_expense(
@@ -111,6 +138,13 @@ def delete_expense(
     expense = db.query(Expense).filter(Expense.id == expense_id, Expense.user_id == user.id).first()
     if not expense:
         raise HTTPException(status_code=404, detail="Expense not found or unauthorized")
-    db.delete(expense)
-    db.commit()
-    return {"message": "Expense record removed"}
+    try:
+        db.delete(expense)
+        db.commit()
+        return {"message": "Expense record removed"}
+    except Exception:
+        db.rollback()
+        raise HTTPException(
+            status_code=500,
+            detail="Could not delete expense. Please try again."
+        )

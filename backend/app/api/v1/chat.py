@@ -75,13 +75,22 @@ def send_chat_message(
         coords = {"latitude": msg_in.latitude, "longitude": msg_in.longitude}
 
     # 3. Call AI Service
-    ai_result = TravelChatService.process_message(
-        user_message=msg_in.content,
-        history=history,
-        user_coords=coords,
-        language=msg_in.language or conv.language,
-        current_destination=msg_in.current_destination
-    )
+    try:
+        ai_result = TravelChatService.process_message(
+            user_message=msg_in.content,
+            history=history,
+            user_coords=coords,
+            language=msg_in.language or conv.language,
+            current_destination=msg_in.current_destination
+        )
+    except RuntimeError:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=(
+                "AI chat is temporarily unavailable. "
+                "Please try again later."
+            )
+        )
 
     # 4. Save assistant reply
     assistant_msg = Message(

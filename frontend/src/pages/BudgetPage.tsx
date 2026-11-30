@@ -148,6 +148,7 @@ export const BudgetPage: React.FC = () => {
 
     try {
       const currency = budgetSummary?.currency || 'INR';
+      const currencyLabel = currency === 'INR' ? '₹' : `${currency} `;
       const newExp = await api.createExpense({
         trip_id: selectedTripId,
         category,
@@ -164,7 +165,7 @@ export const BudgetPage: React.FC = () => {
       addToast({
         type: 'success',
         title: 'Expense Recorded',
-        message: `₹${parsedAmount} recorded under ${category}.`,
+        message: `${currencyLabel}${parsedAmount.toLocaleString()} recorded under ${category}.`,
       });
       const updatedSummary = await api.getBudgetSummary(selectedTripId);
       setBudgetSummary(updatedSummary);
@@ -205,6 +206,8 @@ export const BudgetPage: React.FC = () => {
     }
 
     try {
+      const currency = editingExpense.currency || budgetSummary?.currency || 'INR';
+      const currencyLabel = currency === 'INR' ? '₹' : `${currency} `;
       const updated = await api.updateExpense(editingExpense.id, {
         category: editCategory,
         amount: parsedAmount,
@@ -218,7 +221,7 @@ export const BudgetPage: React.FC = () => {
       addToast({
         type: 'success',
         title: 'Expense Updated',
-        message: `Updated to ₹${parsedAmount} under ${editCategory}.`,
+        message: `Updated to ${currencyLabel}${parsedAmount.toLocaleString()} under ${editCategory}.`,
       });
 
       const updatedSummary = await api.getBudgetSummary(selectedTripId);
@@ -277,7 +280,7 @@ export const BudgetPage: React.FC = () => {
             Manage Travel Expenses & AI Savings
           </h1>
           <p className="text-xs sm:text-sm text-brand-muted dark:text-dark-muted">
-            Real-time expense logging, category breakdowns, remaining budget projections, and cost-saving tips.
+            Track expenses, review category-wise spending, monitor your remaining budget, and get practical savings tips.
           </p>
         </div>
 
@@ -296,7 +299,7 @@ export const BudgetPage: React.FC = () => {
                 {t.title} ({t.destination})
               </option>
             ))}
-            <option value="">General Expenses (All / Unassigned)</option>
+            <option value="">Unassigned Expenses</option>
           </select>
         </div>
       </div>
@@ -430,7 +433,7 @@ export const BudgetPage: React.FC = () => {
             <div className="p-5 rounded-2xl bg-brand-surface dark:bg-dark-card border border-brand-border dark:border-dark-border space-y-3">
               <div className="flex items-center gap-2 text-teal-700 dark:text-brand-teal font-bold text-xs">
                 <Sparkles className="w-4 h-4" />
-                <span>AI Intelligent Cost Reduction Insights</span>
+                <span>Budget Insights</span>
               </div>
               <ul className="space-y-2 text-xs text-brand-muted dark:text-dark-muted">
                 {budgetSummary.money_saving_suggestions.map((sug, idx) => (

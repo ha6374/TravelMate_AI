@@ -10,6 +10,7 @@ import { RouteIntelligencePage } from '../pages/RouteIntelligencePage';
 import { SafetyPage } from '../pages/SafetyPage';
 import { BudgetPage } from '../pages/BudgetPage';
 import { useAuthStore } from '../store/authStore';
+import { api } from '../services/api';
 
 // Mock API responses
 vi.mock('../services/api', () => ({
@@ -43,21 +44,11 @@ vi.mock('../services/api', () => ({
       },
     }),
     getProactiveFeed: vi.fn().mockResolvedValue({
-      unread_count: 2,
-      alerts: [
-        {
-          id: '1',
-          type: 'traffic',
-          title: 'Highway NH-48 Corridor',
-          message: 'Diversion ahead',
-          severity: 'warning',
-          timestamp: 'Just now',
-          recommended_action: 'Take orange line metro',
-        },
-      ],
-      suggested_departure_time: '07:30 AM',
-      itinerary_adjustment_suggestion: 'Visit museum first',
-      daily_insight: 'Optimal day for sightseeing',
+      unread_count: 0,
+      alerts: [],
+      suggested_departure_time: null,
+      itinerary_adjustment_suggestion: null,
+      daily_insight: null,
     }),
     getWeatherForecast: vi.fn().mockResolvedValue({
       destination: 'Jaipur, Rajasthan',
@@ -90,83 +81,27 @@ vi.mock('../services/api', () => ({
     compareRoutes: vi.fn().mockResolvedValue({
       origin: 'Delhi',
       destination: 'Jaipur',
-      distance_km: 268.0,
-      options: [
-        {
-          mode: 'train',
-          provider: 'Indian Railways (IRCTC)',
-          route_name: 'Vande Bharat Express',
-          departure_time: '06:10 AM',
-          arrival_time: '10:15 AM',
-          duration_str: '4h 05m',
-          duration_minutes: 245,
-          fare_estimated: 890,
-          fare_currency: 'INR',
-          distance_km: 268,
-          frequency: 'Daily',
-          toll_estimate: 0,
-          carbon_kg: 14.5,
-          highlights: ['Express connectivity', 'Executive Chair Car'],
-        },
-        {
-          mode: 'flight',
-          provider: 'IndiGo / Air India',
-          route_name: 'Direct Flight',
-          departure_time: '09:00 AM',
-          arrival_time: '09:55 AM',
-          duration_str: '55m',
-          duration_minutes: 55,
-          fare_estimated: 3200,
-          fare_currency: 'INR',
-          distance_km: 268,
-          frequency: '4 daily',
-          toll_estimate: 0,
-          carbon_kg: 68.0,
-          highlights: ['Fastest transit'],
-        },
-      ],
+      distance_km: null,
+      options: [],
       multi_modal_routes: [],
-      fastest_option: 'Flight (55m)',
-      cheapest_option: 'Train (₹890)',
-      recommended_option: 'Train (Vande Bharat Express)',
-      toll_total_estimate: 420,
-      ai_route_advice: 'Vande Bharat Express offers the ideal balance of punctuality and comfort.',
+      fastest_option: null,
+      cheapest_option: null,
+      recommended_option: null,
+      toll_total_estimate: null,
+      ai_route_advice: 'Verified route information is currently unavailable.',
+      provider: 'unavailable',
+      data_verified: false,
     }),
     getSafetyHub: vi.fn().mockResolvedValue({
-      user_location: { latitude: 28.6139, longitude: 77.209 },
-      status: 'SAFE',
-      location_safety_score: 88,
-      safety_advisory: 'Standard daytime urban travel conditions. Keep emergency contacts active.',
-      emergency_ai_guidance: 'In case of emergency, dial 112 for centralized police, fire, or ambulance dispatch.',
-      hospitals: [
-        {
-          id: 'hosp-1',
-          name: 'Apex Super Specialty Hospital',
-          type: 'hospital',
-          distance_km: 1.2,
-          address: 'Ring Road, Sector 7',
-          phone: '+91-11-2386-5000',
-          is_open_24x7: true,
-          latitude: 28.615,
-          longitude: 77.21,
-        },
-      ],
-      police_stations: [
-        {
-          id: 'pol-1',
-          name: 'Central Tourist Police Chowki',
-          type: 'police',
-          distance_km: 0.9,
-          address: 'Civil Lines, Court Road',
-          phone: '+91-11-2331-2000',
-          is_open_24x7: true,
-          latitude: 28.614,
-          longitude: 77.208,
-        },
-      ],
+      user_location: null,
+      status: 'UNAVAILABLE',
+      location_safety_score: null,
+      safety_advisory: 'Nearby facility information is unavailable.',
+      emergency_ai_guidance: 'In an emergency in India, dial 112.',
+      hospitals: [],
+      police_stations: [],
       helplines: [
-        { name: 'All-in-One National Emergency', number: '112', description: 'Universal dispatch', category: 'emergency' },
-        { name: 'Police Helpline', number: '100', description: 'Immediate law enforcement', category: 'police' },
+        { name: 'National Emergency', number: '112', description: 'Emergency assistance', category: 'emergency' },
       ],
     }),
     getEmergencyContacts: vi.fn().mockResolvedValue([
@@ -268,20 +203,82 @@ describe('Core Travel Modules Frontend Integration', () => {
     });
   });
 
-  it('renders RouteIntelligencePage and displays route comparison', async () => {
+  it('renders RouteIntelligencePage and reports unavailable route provider data', async () => {
     renderWithProviders(<RouteIntelligencePage />);
+
+    fireEvent.change(screen.getByLabelText(/Origin City/i), {
+      target: { value: 'Delhi' },
+    });
+    fireEvent.change(screen.getByLabelText(/Destination City/i), {
+      target: { value: 'Jaipur' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Compare Routes/i }));
+
     await waitFor(() => {
-      expect(screen.getByText(/Compare Multi-Modal Travel Options/i)).toBeInTheDocument();
-      expect(screen.getAllByText(/Vande Bharat Express/i)[0]).toBeInTheDocument();
-    }, { timeout: 3000 });
+      expect(screen.getByText(/Check Route Availability/i)).toBeInTheDocument();
+      expect(screen.getByText(/Live route data unavailable/i)).toBeInTheDocument();
+      expect(screen.getByText(/Data provider: unavailable/i)).toBeInTheDocument();
+      expect(screen.getByText('MakeMyTrip')).toBeInTheDocument();
+      expect(screen.getByText('IRCTC')).toBeInTheDocument();
+      expect(screen.getByText('redBus')).toBeInTheDocument();
+      expect(screen.getByText('Uber')).toBeInTheDocument();
+      expect(screen.getByText(/Journey date:/i)).toBeInTheDocument();
+      expect(screen.queryByText('₹undefined')).not.toBeInTheDocument();
+    });
   });
 
-  it('renders SafetyPage and displays SOS emergency infrastructure', async () => {
+  it('passes the correct pickup and drop coordinates to the Uber deep link', async () => {
+    vi.mocked(api.compareRoutes).mockResolvedValueOnce({
+      origin: 'Delhi',
+      destination: 'Jaipur',
+      origin_coords: { latitude: 28.6139, longitude: 77.2090 },
+      destination_coords: { latitude: 26.9124, longitude: 75.7873 },
+      distance_km: 280,
+      options: [],
+      multi_modal_routes: [],
+      fastest_option: null,
+      cheapest_option: null,
+      recommended_option: null,
+      toll_total_estimate: null,
+      ai_route_advice: 'Verified route information.',
+      provider: 'test',
+      data_verified: true,
+    } as any);
+
+    renderWithProviders(<RouteIntelligencePage />);
+
+    fireEvent.change(screen.getByLabelText(/Origin City/i), {
+      target: { value: 'Delhi' },
+    });
+    fireEvent.change(screen.getByLabelText(/Destination City/i), {
+      target: { value: 'Jaipur' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Compare Routes/i }));
+
+    const uberLink = await screen.findByRole('link', {
+      name: /Open Uber for Delhi to Jaipur/i,
+    });
+
+    const uberUrl = new URL(uberLink.getAttribute('href')!);
+    const pickup = JSON.parse(uberUrl.searchParams.get('pickup')!);
+    const dropoff = JSON.parse(uberUrl.searchParams.get('drop[0]')!);
+
+    expect(uberUrl.origin).toBe('https://m.uber.com');
+    expect(uberUrl.pathname).toBe('/looking');
+    expect(pickup.latitude).toBe(28.6139);
+    expect(pickup.longitude).toBe(77.2090);
+    expect(pickup.addressLine1).toBe('Delhi');
+    expect(dropoff.latitude).toBe(26.9124);
+    expect(dropoff.longitude).toBe(75.7873);
+    expect(dropoff.addressLine1).toBe('Jaipur');
+  });
+
+  it('renders SafetyPage without inventing nearby emergency facilities', async () => {
     renderWithProviders(<SafetyPage />);
-    await waitFor(() => {
-      expect(screen.getByText(/Traveler Safety, SOS & Emergency Services/i)).toBeInTheDocument();
-      expect(screen.getAllByText(/Apex Super Specialty Hospital/i)[0]).toBeInTheDocument();
-    }, { timeout: 3000 });
+
+    expect(screen.getByText(/Traveler Safety, SOS & Emergency Services/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Apex Super Specialty Hospital/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Central Tourist Police Chowki/i)).not.toBeInTheDocument();
   });
 
   it('renders BudgetPage, displays expenses, and opens edit expense modal', async () => {

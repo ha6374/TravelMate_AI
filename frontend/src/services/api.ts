@@ -407,7 +407,7 @@ export const api = {
   },
 
   // Safety & SOS (Module 8)
-  async getSafetyHub(lat = 28.6139, lng = 77.2090): Promise<SafetyHubData> {
+  async getSafetyHub(lat: number, lng: number): Promise<SafetyHubData> {
     const res = await apiClient.get('/safety/hub', { params: { latitude: lat, longitude: lng } });
     return res.data;
   },
@@ -433,8 +433,9 @@ export const api = {
   },
 
   // Proactive AI (Module 10)
-  async getProactiveFeed(destination = 'Jaipur'): Promise<ProactiveFeed> {
-    const res = await apiClient.get('/proactive/feed', { params: { destination } });
+  async getProactiveFeed(destination?: string): Promise<ProactiveFeed> {
+    const params = destination ? { destination } : {};
+    const res = await apiClient.get('/proactive/feed', { params });
     return res.data;
   },
 
@@ -464,13 +465,9 @@ export const api = {
     return res.data;
   },
 
-  // Health & Dynamic Key Updates
+  // Read-only integration health status
   async getHealth() {
     const res = await apiClient.get('/health');
-    return res.data;
-  },
-  async updateApiKeys(keys: { google_maps_api_key?: string; gemini_api_key?: string }) {
-    const res = await apiClient.post('/health/update-keys', keys);
     return res.data;
   }
 };

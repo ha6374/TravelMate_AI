@@ -1,7 +1,8 @@
+import math
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 from typing import List, Dict, Any, Optional
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from app.core.database import get_db
 from app.core.deps import get_current_user, verify_trip_ownership
 from app.models.user import User
@@ -30,8 +31,18 @@ def generate_ai_itinerary(
     Module 1: Generates a complete AI-personalized, day-by-day travel plan
     taking budget, duration, party composition, and interests into account.
     """
-    plan = TravelPlanningService.generate_itinerary(req)
-    return plan
+    try:
+        return TravelPlanningService.generate_itinerary(req)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=str(exc)
+        )
+    except RuntimeError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(exc)
+        )
 
 @router.post("/modify", response_model=Dict[str, Any])
 def modify_ai_itinerary(
@@ -41,8 +52,21 @@ def modify_ai_itinerary(
     """
     Module 1: Modifies an existing itinerary in place using natural language instructions.
     """
-    modified = TravelPlanningService.modify_itinerary(mod_req.current_plan, mod_req.instruction)
-    return modified
+    try:
+        return TravelPlanningService.modify_itinerary(
+            mod_req.current_plan,
+            mod_req.instruction
+        )
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=str(exc)
+        )
+    except RuntimeError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(exc)
+        )
 
 @router.get("/destinations/recommendations")
 def get_destination_recommendations(
@@ -62,81 +86,186 @@ def save_generated_trip(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    """
-    Saves a generated itinerary permanently into the database with day-by-day activities.
-    """
-    dest = trip_data.get("destination", "Incredible India")
-    title = trip_data.get("title", f"Trip to {dest}")
-    days_data = trip_data.get("days", [])
-    
-    start_date = days_data[0].get("date", datetime.now().strftime("%Y-%m-%d")) if days_data else datetime.now().strftime("%Y-%m-%d")
-    end_date = days_data[-1].get("date", datetime.now().strftime("%Y-%m-%d")) if days_data else start_date
+    """Save a reviewed itinerary without inventing missing data."""
 
-    raw_budget = trip_data.get("estimated_total_cost", trip_data.get("total_budget", 20000.0))
+    dest = trip_data.get("destination")
+    title = trip_data.get("title")
+    days_data = trip_data.get("days")
+
+    if not isinstance(dest, str) or not dest.strip():
+        raise HTTPException(status_code=422, detail="A valid destination is required.")
+
+    if not isinstance(title, str) or not title.strip():
+        raise HTTPException(status_code=422, detail="A valid trip title is required.")
+
+    if not isinstance(days_data, list) or not days_data:
+        raise HTTPException(status_code=422, detail="A non-empty itinerary is required.")
+
+    if len(days_data) > 30:
+        raise HTTPException(status_code=422, detail="A single itinerary cannot exceed 30 days.")
+
+    # Use the user's original budget, never an AI-generated cost estimate.
+    raw_budget = trip_data.get("budget", trip_data.get("total_budget"))
+
     try:
         total_budget = float(raw_budget)
     except (TypeError, ValueError):
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Invalid trip budget value.")
-    if total_budget <= 0:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Trip budget must be greater than zero.")
+        raise HTTPException(
+            status_code=422,
+            detail="A valid user-provided trip budget is required."
+        )
 
-    raw_group_size = trip_data.get("group_size", 1)
+    if not math.isfinite(total_budget) or total_budget <= 0:
+        raise HTTPException(status_code=422, detail="Trip budget must be positive and finite.")
+
+    currency = trip_data.get("budget_currency", "INR")
+    if not isinstance(currency, str) or not currency.strip():
+        raise HTTPException(status_code=422, detail="A valid budget currency is required.")
+
     try:
-        group_size = int(raw_group_size)
+        group_size = int(trip_data.get("group_size", 1))
     except (TypeError, ValueError):
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Invalid group size.")
+        raise HTTPException(status_code=422, detail="Invalid group size.")
+
     if group_size <= 0:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Group size must be positive.")
+        raise HTTPException(status_code=422, detail="Group size must be positive.")
+
+    normalized_days = []
+    parsed_dates = []
+
+    try:
+        for index, day in enumerate(days_data):
+            if not isinstance(day, dict):
+                raise ValueError("Each itinerary day must be an object.")
+
+            day_date = day.get("date")
+            parsed_date = datetime.strptime(day_date, "%Y-%m-%d").date()
+            parsed_dates.append(parsed_date)
+
+            activities = day.get("activities", [])
+            if not isinstance(activities, list):
+                raise ValueError("Day activities must be a list.")
+
+            normalized_days.append((day, activities, index))
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Invalid itinerary dates or day structure: {exc}"
+        )
+
+    if (
+        len(set(parsed_dates)) != len(parsed_dates)
+        or any(
+            parsed_dates[index] != parsed_dates[0] + timedelta(days=index)
+            for index in range(len(parsed_dates))
+        )
+    ):
+        raise HTTPException(
+            status_code=422,
+            detail="Itinerary dates must be unique, chronological and consecutive."
+        )
+
+    start_date = parsed_dates[0].isoformat()
+    end_date = parsed_dates[-1].isoformat()
 
     trip = Trip(
         user_id=user.id,
-        title=title,
-        destination=dest,
+        title=title.strip(),
+        destination=dest.strip(),
         start_date=start_date,
         end_date=end_date,
         total_budget=total_budget,
-        budget_currency="INR",
-        party_type=trip_data.get("party_type", "solo"),
+        budget_currency=currency.strip().upper(),
+        party_type=trip_data.get("party_type") or "solo",
         group_size=group_size,
+        notes=trip_data.get("notes"),
         status="planning",
-        cover_image_url="https://images.unsplash.com/photo-1599661046289-e31897846e41?auto=format&fit=crop&w=800&q=80",
+        cover_image_url=trip_data.get("cover_image_url"),
         ai_generated=trip_data
     )
-    db.add(trip)
-    db.commit()
-    db.refresh(trip)
 
-    # Insert days & activities
-    for d_idx, d in enumerate(days_data):
-        day_model = TripDay(
-            trip_id=trip.id,
-            day_number=d.get("day_number", d_idx + 1),
-            date=d.get("date", start_date),
-            theme=d.get("theme", f"Day {d_idx + 1}"),
-            summary=d.get("summary", "")
-        )
-        db.add(day_model)
-        db.commit()
-        db.refresh(day_model)
+    try:
+        db.add(trip)
+        db.flush()
 
-        for act in d.get("activities", []):
-            activity_model = Activity(
-                trip_day_id=day_model.id,
-                title=act.get("title", "Sightseeing"),
-                description=act.get("description", ""),
-                time_slot=act.get("time_slot", "Morning"),
-                location_name=act.get("location_name", dest),
-                latitude=act.get("latitude", 28.6139),
-                longitude=act.get("longitude", 77.2090),
-                estimated_cost=float(act.get("estimated_cost", 0.0)),
-                booking_status=act.get("booking_status", "not_booked"),
-                category=act.get("category", "sightseeing"),
-                duration_hours=float(act.get("duration_hours", 2.0))
+        for day, activities, index in normalized_days:
+            day_model = TripDay(
+                trip_id=trip.id,
+                day_number=index + 1,
+                date=day["date"],
+                theme=day.get("theme"),
+                summary=day.get("summary")
             )
-            db.add(activity_model)
+            db.add(day_model)
+            db.flush()
 
-    db.commit()
-    db.refresh(trip)
+            for act in activities:
+                if not isinstance(act, dict):
+                    raise ValueError("Every activity must be an object.")
+
+                activity_title = act.get("title")
+                if not isinstance(activity_title, str) or not activity_title.strip():
+                    raise ValueError("Every activity must have a valid title.")
+
+                latitude = act.get("latitude")
+                longitude = act.get("longitude")
+
+                if (latitude is None) != (longitude is None):
+                    raise ValueError("Activity latitude and longitude must both be provided or omitted.")
+
+                latitude = float(latitude) if latitude is not None else None
+                longitude = float(longitude) if longitude is not None else None
+
+                if latitude is not None and (
+                    not math.isfinite(latitude) or not (-90 <= latitude <= 90)
+                ):
+                    raise ValueError("Activity latitude is invalid.")
+
+                if longitude is not None and (
+                    not math.isfinite(longitude) or not (-180 <= longitude <= 180)
+                ):
+                    raise ValueError("Activity longitude is invalid.")
+
+                raw_cost = act.get("estimated_cost")
+                cost = float(raw_cost) if raw_cost is not None else None
+
+                if cost is not None and (not math.isfinite(cost) or cost < 0):
+                    raise ValueError("Activity cost must be non-negative and finite.")
+
+                raw_duration = act.get("duration_hours", 1.5)
+                duration = float(raw_duration)
+
+                if not math.isfinite(duration) or duration <= 0:
+                    raise ValueError("Activity duration must be positive and finite.")
+
+                activity_model = Activity(
+                    trip_day_id=day_model.id,
+                    title=activity_title.strip(),
+                    description=act.get("description"),
+                    time_slot=act.get("time_slot"),
+                    location_name=act.get("location_name"),
+                    latitude=latitude,
+                    longitude=longitude,
+                    estimated_cost=cost,
+                    booking_status=act.get("booking_status", "not_booked"),
+                    category=act.get("category", "sightseeing"),
+                    duration_hours=duration
+                )
+                db.add(activity_model)
+
+        db.commit()
+        db.refresh(trip)
+
+    except (TypeError, ValueError) as exc:
+        db.rollback()
+        raise HTTPException(status_code=422, detail=str(exc))
+    except Exception:
+        db.rollback()
+        raise HTTPException(
+            status_code=500,
+            detail="Unable to save itinerary. No partial trip was saved."
+        )
+
     return TripResponse.model_validate(trip)
 
 @router.get("", response_model=List[TripResponse])
@@ -163,8 +292,15 @@ def delete_trip(
     db: Session = Depends(get_db)
 ):
     trip = verify_trip_ownership(db, trip_id, user)
-    db.delete(trip)
-    db.commit()
+    try:
+        db.delete(trip)
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise HTTPException(
+            status_code=500,
+            detail="Unable to delete trip."
+        )
     return {"message": "Trip deleted successfully"}
 
 @router.patch("/activity/{activity_id}", response_model=ActivityResponse)
@@ -184,9 +320,75 @@ def update_activity(
     if not activity:
         raise HTTPException(status_code=404, detail="Activity not found or unauthorized")
 
-    for field, val in act_in.model_dump(exclude_unset=True).items():
-        setattr(activity, field, val)
+    updates = act_in.model_dump(exclude_unset=True)
 
-    db.commit()
-    db.refresh(activity)
+    if "title" in updates:
+        title = updates["title"]
+        if not isinstance(title, str) or not title.strip():
+            raise HTTPException(status_code=422, detail="Activity title cannot be empty.")
+        updates["title"] = title.strip()
+
+    latitude = updates.get("latitude", activity.latitude)
+    longitude = updates.get("longitude", activity.longitude)
+
+    if (latitude is None) != (longitude is None):
+        raise HTTPException(
+            status_code=422,
+            detail="Latitude and longitude must both be provided or omitted."
+        )
+
+    try:
+        latitude = float(latitude) if latitude is not None else None
+        longitude = float(longitude) if longitude is not None else None
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=422, detail="Invalid activity coordinates.")
+
+    if latitude is not None and (
+        not math.isfinite(latitude) or not -90 <= latitude <= 90
+    ):
+        raise HTTPException(status_code=422, detail="Activity latitude is invalid.")
+
+    if longitude is not None and (
+        not math.isfinite(longitude) or not -180 <= longitude <= 180
+    ):
+        raise HTTPException(status_code=422, detail="Activity longitude is invalid.")
+
+    if "latitude" in updates:
+        updates["latitude"] = latitude
+    if "longitude" in updates:
+        updates["longitude"] = longitude
+
+    if "estimated_cost" in updates:
+        cost = updates["estimated_cost"]
+        if cost is not None and (
+            not math.isfinite(cost) or cost < 0
+        ):
+            raise HTTPException(
+                status_code=422,
+                detail="Activity cost must be non-negative and finite."
+            )
+
+    if "duration_hours" in updates:
+        duration = updates["duration_hours"]
+        if duration is not None and (
+            not math.isfinite(duration) or duration <= 0
+        ):
+            raise HTTPException(
+                status_code=422,
+                detail="Activity duration must be positive and finite."
+            )
+
+    for field, value in updates.items():
+        setattr(activity, field, value)
+
+    try:
+        db.commit()
+        db.refresh(activity)
+    except Exception:
+        db.rollback()
+        raise HTTPException(
+            status_code=500,
+            detail="Unable to update activity."
+        )
+
     return ActivityResponse.model_validate(activity)

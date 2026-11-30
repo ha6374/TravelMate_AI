@@ -28,8 +28,8 @@ TravelMate AI is structured as a decoupled, multi-tier modern web application:
          |       - Transactional SMS (Twilio / Fast2SMS / Console Dev Mode)
          |
          +---> [ AI Orchestration Layer ]
-         |       - Google Gemini AI API (`gemini-1.5-flash`)
-         |       - Local Deterministic Fallback Heuristic Engines
+         |       - Google Gemini API through the configured model
+         |       - Provider-dependent AI services with unavailable states when generation fails
          |
          +---> [ External API Integrations ]
          |       - Google Places & Maps JavaScript API
@@ -54,7 +54,7 @@ TravelMate AI is structured as a decoupled, multi-tier modern web application:
 - `backend/app/schemas/`: Pydantic v2 schemas with `ConfigDict(from_attributes=True)`.
 - `backend/app/api/v1/`: 12 modular REST route controllers covering the 11 functional modules and system health.
 - `backend/app/services/`: Transactional email and SMS provider abstractions.
-- `backend/app/ai/`: Gemini AI client and intelligent heuristic fallback services.
+- `backend/app/ai/`: Gemini client and AI service modules. Provider-dependent functionality must be verified.
 - `backend/app/integrations/`: Third-party API wrappers (Google Maps, Open-Meteo).
 - `frontend/src/`:
   - `pages/`: 18 responsive pages (Public landing, auth workflows, protected travel modules).
@@ -84,8 +84,8 @@ TravelMate AI is structured as a decoupled, multi-tier modern web application:
 | **Security & Auth** | bcrypt, python-jose, passlib | 4.0+, 3.3+ | Password hashing and JWT token lifecycle |
 | **HTTP Client (Backend)** | httpx | >=0.27.0 | Async requests for external APIs |
 | **Backend Testing** | Pytest & pytest-asyncio | >=8.0.0 | Unit and integration test suites |
-| **AI Integration** | Google Gemini (`gemini-1.5-flash`) | google-generativeai >=0.8 | Structured prompts with local fallback heuristics |
-| **Maps & Places** | Google Places & Maps JS | Live API + Curated DB | Dual-engine strategy |
+| **AI Integration** | Google Gemini | google-genai SDK | Provider-dependent AI generation; configured model and API access require verification |
+| **Maps & Places** | Google Places and Maps integration | Provider-dependent | No fabricated curated-place fallback |
 | **Weather API** | Open-Meteo REST API | Free tier (no key needed) | Live global forecasts |
 
 ---
@@ -108,13 +108,13 @@ TravelMate AI is structured as a decoupled, multi-tier modern web application:
    - Multi-turn conversation history persistence in database.
    - Multilingual travel support (English, Hindi, and regional languages).
    - Voice assistant with Speech-to-Text and Text-to-Speech via Web Speech API.
-   - Resilient fallback dictionary when external AI quota is unavailable.
+   - AI responses depend on configured provider availability; unsupported responses must not be presented as verified information.
 
 4. **Module 4: Nearby Places Discovery**
    - Multi-category search: attractions, pure veg restaurants, hotels, hospitals, police, ATMs, fuel, shopping.
    - Filters: rating, distance radius, vegetarian only, open now.
    - Bookmark/save places with personalized notes.
-   - Dual-engine: live Google Places API or curated Indian landmark database.
+   - Google Places provider-backed discovery; no fabricated landmark database fallback.
 
 5. **Module 5: Weather Intelligence**
    - Live current weather (temperature, feels-like, humidity, wind, UV index).
@@ -133,10 +133,10 @@ TravelMate AI is structured as a decoupled, multi-tier modern web application:
    - AI money-saving recommendations.
 
 8. **Module 8: Safety and Emergency SOS**
-   - One-touch SOS emergency dispatch generator.
+   - Emergency information and contact management. Real SOS dispatch is not implemented.
    - Emergency contacts CRUD manager.
-   - Live location sharing with pre-formatted WhatsApp and SMS links.
-   - Directory of verified 24x7 hospitals, trauma centers, and police stations.
+   - Static location sharing initiated by the user; no continuous live tracking or automatic messaging.
+   - Nearby facility discovery when actual provider data is available; opening hours and facility details are not guaranteed.
    - Quick-dial national emergency helplines (112, 100, 108, 1091).
 
 9. **Module 9: User Authentication & Account Security**
@@ -226,39 +226,82 @@ The following enhancements have already been developed and are currently present
 
 ---
 
-## 7. Missing External Integrations & Fallback Handling
+## 7. External Integrations and Current Limitations
 
-| Integration | Requirement | Status | Graceful Fallback Strategy |
-|---|---|---|---|
-| **Google Gemini AI** | `GEMINI_API_KEY` | Optional | If unset or quota exceeded, platform seamlessly uses its intelligent deterministic Indian itinerary and chat heuristics without crashing. |
-| **Google Places API** | `GOOGLE_MAPS_API_KEY` | Optional | If unset, platform uses rich curated Indian database with 10+ categories and coordinates. |
-| **Open-Meteo Weather** | None (Free) | Fully Active | Geocoding & forecast REST APIs work with zero configuration. |
-| **Transactional SMTP** | `SMTP_HOST`, `SMTP_USERNAME`, `SMTP_PASSWORD` | Optional | If unset, system operates in **Dev Mode**: verification links and tokens are logged to server console. |
-| **Transactional SMS** | `SMS_PROVIDER="twilio" / "fast2sms"` | Optional | If unset or provider is `"console"`, system operates in **Dev Mode**: OTPs are logged to server console. |
+| Integration | Current Implementation | Current Assessment |
+|---|---|---|
+| Google Gemini | Official `google-genai` SDK client | Configured model availability, API access, quota, and actual generation require verification. |
+| Google Places | Google Maps integration module | Live results depend on valid credentials and provider availability. No fabricated curated fallback is used. |
+| Google Routes | No confirmed active Routes API integration | Live road routes and route-based ETAs are not verified. |
+| Open-Meteo | Weather and geocoding integration | Provider-backed weather functionality exists; final live integration verification is pending. |
+| SMTP | SMTP configuration exists | Production email delivery requires verification. |
+| SMS | No confirmed operational SMS provider | Mobile OTP delivery is not verified. |
+| Flight / Train / Bus / Taxi | No confirmed live provider integration | Live schedules and fares are unavailable as verified data. |
+| Emergency Dispatch | No operational dispatch integration | SOS dispatch is not implemented. |
 
----
+Provider credentials being present in an environment file do not prove that
+the corresponding service is operational. API access, model availability,
+billing, quotas, restrictions, and actual responses must be verified.
 
-## 8. Current Application Status
+## 8. Current Application and Verification Status
 
-- **Backend API:** Fully operational. Runs on `http://localhost:8000`. Fast startup, automated migration, seed data initialized.
-- **Frontend App:** Fully functional UI. Runs on `http://localhost:5173`. Responsive modern travel design with dark/light theme. Clean production build (`tsc -b && vite build`) with zero errors.
-- **Database:** SQLite `travelmate.db` seeded and auto-migrating. Schema contains 13 tables including all auth token tables.
-- **Current Test Status:**
-  - Backend: 15 / 15 pytest tests passing (100%) in `test_api.py` and `test_auth.py`.
-  - Frontend: 21 / 21 vitest tests passing (100%) in `auth.test.tsx` and `modules.test.tsx`.
-  - Overall Test Suite: 36 / 36 tests passing (100%).
+The application contains frontend pages, backend endpoints, database models,
+and integrations across multiple modules. However, implementation does not
+automatically establish end-to-end functionality.
 
----
+### Current review findings
+
+- Trip planning requires Gemini generation; fabricated itinerary fallback
+  behavior has been removed.
+- Nearby discovery depends on actual Google Places provider results.
+- Weather functionality uses Open-Meteo and must be verified against live
+  provider responses.
+- Route Intelligence does not claim fabricated schedules, fares, or routes.
+- Safety functionality does not dispatch real SOS alerts.
+- Proactive notifications only return verified information; unsupported
+  alerts are not synthesized.
+- After Travel summaries use recorded data and do not invent visited places,
+  ratings, or trip memories.
+
+### Previous test results
+
+Earlier test counts documented in this report belong to a previous code
+state. They must not be interpreted as the current test status.
+
+A later test run collected 29 backend tests:
+- 18 passed.
+- 11 failed.
+
+The failures included outdated demo-login expectations, development OTP
+token expectations, and a trip-save payload that no longer matched the
+current validation contract.
+
+The frontend test run collected 31 tests:
+- 26 passed.
+- 5 failed.
+
+The failures included outdated expectations for demo login, fabricated
+safety scores, default route results, and curated hospital discovery.
+
+These results are historical observations, not final verification. Tests
+must be reviewed and updated to match the current security and data-integrity
+requirements before the final test run.
 
 ## 9. Recommended Next Steps
 
-1. **Step 1:** Fix the TypeScript configuration (`tsconfig.app.json`, `vite.config.ts`) and the 2 minor test assertions in `modules.test.tsx` so `npm run build` and `npm run test` pass with 100% success.
-2. **Step 2:** Add comprehensive backend automated tests (`tests/test_auth.py`) covering all authentication, token expiration, OTP rate limiting, and security flows.
-3. **Step 3:** Clean up the root directory untracked `package-lock.json`.
-4. **Step 4:** Maintain and finalize all required documentation artifacts:
-   - `FEATURE_STATUS.md`
-   - `BUG_FIX_REPORT.md`
-   - `TEST_REPORT.md`
-   - `SECURITY_AUDIT.md`
-   - `ENVIRONMENT_SETUP.md`
-5. **Step 5:** Perform end-to-end integration and smoke verification of all 11 modules.
+1. Rotate credentials that were exposed during the configuration inspection.
+2. Verify Gemini model availability and actual API generation.
+3. Verify Google Places API access and category coverage.
+4. Inspect remaining frontend handling of nullable provider fields.
+5. Review chat, live travel, budget, and authentication modules.
+6. Update outdated automated test expectations without weakening production
+   security or restoring fabricated fallback data.
+7. Run backend tests, frontend tests, TypeScript checks, and production build.
+8. Perform end-to-end verification of all 11 modules.
+9. Update `FEATURE_STATUS.md`, `TEST_REPORT.md`, and security documentation
+   with actual final results.
+10. Restart and deploy only after implementation and verification are complete.
+
+**Final assessment:** Production readiness and the number of fully verified
+features have not yet been established. No feature should be described as
+live, fully working, or verified without corresponding evidence.

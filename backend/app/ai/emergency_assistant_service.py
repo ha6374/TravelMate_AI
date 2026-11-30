@@ -1,92 +1,82 @@
-from typing import List, Dict, Any
+import logging
+from app.integrations.google_maps import GoogleMapsService
 from app.schemas.safety import SafetyHubResponse, EmergencyFacility, Helpline
 
+logger = logging.getLogger("travelmate.emergency")
+
+
 class EmergencyAssistantService:
-    """
-    Module 8: Safety & Emergency Assistant Service
-    Coordinates SOS triggers, verified national helplines, nearby emergency
-    infrastructure (hospitals, police stations), and safety advisories.
-    """
     NATIONAL_HELPLINES = [
-        Helpline(name="National All-in-One Emergency", number="112", description="Unified emergency response for Police, Fire, and Ambulance", category="general"),
-        Helpline(name="Police Assistance", number="100", description="Direct police control room dispatch", category="police"),
-        Helpline(name="Ambulance & Emergency Medical", number="108", description="Emergency medical service & ambulance dispatch", category="medical"),
-        Helpline(name="Tourist Helpline (24x7 Multi-lingual)", number="1363", description="Ministry of Tourism 24x7 support in 12 languages", category="tourist"),
-        Helpline(name="Women Helpline", number="1091", description="Special emergency safety cell for women travelers", category="safety"),
-        Helpline(name="Highway Emergency Patrol", number="1033", description="National Highways Authority of India (NHAI) road assistance", category="highway")
+        Helpline(
+            name="National Emergency Number",
+            number="112",
+            description="Emergency assistance for police, fire and medical emergencies.",
+            category="general"
+        ),
+        Helpline(
+            name="Tourist Helpline",
+            number="1363",
+            description="Ministry of Tourism assistance for tourists.",
+            category="tourist"
+        )
     ]
 
     @classmethod
-    def get_safety_hub_data(cls, lat: float, lng: float) -> SafetyHubResponse:
-        # Generate verified emergency facilities relative to coordinates
-        hospitals = [
-            EmergencyFacility(
-                id="hosp-1",
-                name="Apex Super Specialty Hospital & Trauma Center",
-                type="hospital",
-                distance_km=1.2,
-                address="Ring Road Civil Lines, Near Central Junction",
-                phone="+91-11-2386-5000",
-                is_open_24x7=True,
-                latitude=round(lat + 0.008, 4),
-                longitude=round(lng + 0.007, 4)
-            ),
-            EmergencyFacility(
-                id="hosp-2",
-                name="City Government General Hospital",
-                type="hospital",
-                distance_km=2.4,
-                address="Hospital Road, Sector 4",
-                phone="+91-11-2323-4000",
-                is_open_24x7=True,
-                latitude=round(lat - 0.012, 4),
-                longitude=round(lng + 0.005, 4)
-            ),
-            EmergencyFacility(
-                id="hosp-3",
-                name="Fortis Emergency Care Unit",
-                type="hospital",
-                distance_km=3.8,
-                address="Institutional Area, Phase 2",
-                phone="+91-11-4713-5000",
-                is_open_24x7=True,
-                latitude=round(lat + 0.019, 4),
-                longitude=round(lng - 0.011, 4)
-            )
-        ]
+    async def _nearby_facilities(cls, lat, lng, place_type):
+        places = await GoogleMapsService.search_places(
+            lat, lng, [place_type], radius_meters=10000
+        )
+        facilities = []
 
-        police_stations = [
-            EmergencyFacility(
-                id="pol-1",
-                name="Central Police Station & Tourist Assistance Desk",
-                type="police",
-                distance_km=0.9,
-                address="Main Avenue, Opposite District Court",
-                phone="+91-11-2331-2000",
-                is_open_24x7=True,
-                latitude=round(lat + 0.005, 4),
-                longitude=round(lng - 0.004, 4)
-            ),
-            EmergencyFacility(
-                id="pol-2",
-                name="North Zone Police Station",
-                type="police",
-                distance_km=2.1,
-                address="Station Road, Gate 3",
-                phone="+91-11-2391-3000",
-                is_open_24x7=True,
-                latitude=round(lat - 0.009, 4),
-                longitude=round(lng + 0.012, 4)
-            )
-        ]
+        for item in places:
+            location = item.get("location") or {}
+            place_lat = location.get("latitude")
+            place_lng = location.get("longitude")
+            if place_lat is None or place_lng is None:
+                continue
+
+            display_name = item.get("displayName") or {}
+            opening = item.get("currentOpeningHours") or {}
+
+            facilities.append(EmergencyFacility(
+                id=item.get("id") or "",
+                name=display_name.get("text") or "Unnamed facility",
+                type=place_type,
+                distance_km=GoogleMapsService.distance_km(
+                    lat, lng, place_lat, place_lng
+                ),
+                address=item.get("formattedAddress"),
+                phone=item.get("nationalPhoneNumber"),
+                is_open_now=opening.get("openNow"),
+                latitude=place_lat,
+                longitude=place_lng
+            ))
+
+        return sorted(
+            facilities,
+            key=lambda item: item.distance_km if item.distance_km is not None else float("inf")
+        )[:10]
+
+    @classmethod
+    async def get_safety_hub_data(cls, lat, lng):
+        hospitals, police = await __import__("asyncio").gather(
+            cls._nearby_facilities(lat, lng, "hospital"),
+            cls._nearby_facilities(lat, lng, "police")
+        )
 
         return SafetyHubResponse(
             user_location={"latitude": lat, "longitude": lng},
-            status="active_monitoring",
+            status="provider_available",
             hospitals=hospitals,
-            police_stations=police_stations,
+            police_stations=police,
             helplines=cls.NATIONAL_HELPLINES,
-            location_safety_score=92,
-            safety_advisory="Area is a well-lit, high-activity commercial and tourist zone with regular police patrols. Safe for solo and family travelers.",
-            emergency_ai_guidance="In any distress scenario: 1) Tap SOS to instantly dispatch your GPS coordinates to primary contacts. 2) Dial 112 for immediate first-responder dispatch. 3) Move towards the nearest verified hospital or 24x7 police desk highlighted on the map."
+            location_safety_score=None,
+            safety_advisory=(
+                "Nearby facilities are sourced from Google Places. "
+                "Call the facility to confirm emergency services and operating hours."
+            ),
+            emergency_ai_guidance=(
+                "TravelMate AI does not dispatch emergency services. "
+                "For immediate assistance in India, call 112 directly."
+            )
         )

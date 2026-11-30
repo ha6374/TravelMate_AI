@@ -1,21 +1,21 @@
 # TravelMate AI — Explore Smarter. Travel Better.
 
-> **Complete AI-Powered Real-Time Travel Assistance Platform**  
-> *Production-Oriented Full-Stack Platform delivering all 107 Planned Features*
+> **AI-Assisted Travel Planning and Management Platform**
+> *Full-Stack Travel Platform with 107 planned features at different implementation stages*
 
 [![Python](https://img.shields.io/badge/Python-3.10%2B-blue.svg)](https://www.python.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.115%2B-009688.svg)](https://fastapi.tiangolo.com/)
 [![React](https://img.shields.io/badge/React-19.x-61DAFB.svg)](https://react.dev/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.x-3178C6.svg)](https://www.typescriptlang.org/)
 [![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-4.x-38B2AC.svg)](https://tailwindcss.com/)
-[![Tests](https://img.shields.io/badge/Tests-100%25%20Passing-emerald.svg)](https://pytest.org/)
-[![Features](https://img.shields.io/badge/Features-107%2F107%20Delivered-teal.svg)](./FEATURE_STATUS.md)
+[![Tests](https://img.shields.io/badge/Tests-Verification%20Pending-yellow.svg)](https://pytest.org/)
+[![Features](https://img.shields.io/badge/Features-107%20Planned-blue.svg)](./FEATURE_STATUS.md)
 
 ---
 
 ## 🧭 Product Vision & Architecture
 
-**TravelMate AI** is an autonomous travel companion engineered with an **India-first strategy** and architected for global expansion. Unlike basic static landing pages, TravelMate AI provides an interconnected ecosystem spanning pre-travel planning, real-time live navigation, in-trip safety and voice assistance, and post-trip memory archiving across **107 fully implemented features**.
+**TravelMate AI** is an India-focused travel planning and management application. It includes trip planning, location discovery, weather information, expense management, safety information, user accounts, and post-travel journaling. The 107 listed features have different implementation and verification statuses.
 
 ### Master Color Palette
 - **Navy**: `#10243A` (Primary Anchor & Header Surfaces)
@@ -27,7 +27,7 @@
 ```mermaid
 graph TD
     User["Traveler (Browser / Mobile Web)"]
-    
+
     subgraph Frontend ["React 19 + TypeScript + Tailwind CSS"]
         UI["Navigation & 11 Page Modules"]
         MapEngine["MapViewer (Google Maps JS + Open Coordinates Fallback)"]
@@ -35,32 +35,32 @@ graph TD
         GeoEngine["Browser Geolocation (GPS)"]
         Store["Zustand State & TanStack Query"]
     end
-    
+
     subgraph Backend ["FastAPI REST Service (/api/v1)"]
         AuthModule["JWT Security & Auth Guard"]
         TripModule["AI Trip Planner & Modifier"]
         RouteModule["Route & Multi-Transport Engine"]
         BudgetModule["Budget Tracker & Expense Analyzer"]
-        SafetyModule["Emergency 112 SOS Dispatcher"]
-        DiscoveryModule["Google Places & Curated Engine"]
+        SafetyModule["Safety Hub and Emergency Information"]
+        DiscoveryModule["Google Places Integration"]
         WeatherModule["Open-Meteo Weather Service"]
         MemoryModule["After-Travel & Photo Journal"]
     end
-    
+
     subgraph External ["Free & Open Providers (Zero Paid Subscriptions)"]
-        GeminiAI["Google Gemini 1.5 Flash (Free Tier)"]
+        GeminiAI["Google Gemini API (Configured Model)"]
         GoogleMaps["Google Maps Platform (Places / Routes / Maps JS)"]
         OpenMeteo["Open-Meteo Meteorological API (100% Free)"]
         LocalDB[("SQLite (Default) / PostgreSQL via SQLAlchemy")]
     end
-    
+
     User --> UI
     UI --> Store
     Store --> Backend
     UI --> MapEngine
     UI --> SpeechEngine
     UI --> GeoEngine
-    
+
     Backend --> LocalDB
     Backend --> GeminiAI
     Backend --> GoogleMaps
@@ -74,43 +74,43 @@ graph TD
 | Module | Features Count | Primary Capabilities |
 |---|:---:|---|
 | **Module 1: AI Trip Planner** | 10 | AI Day-wise planner, budget ceilings, party compositions (solo, family, group), dietary custom filters (pure veg, vegan), and natural language itinerary modifications. |
-| **Module 2: Real-Time Travel** | 10 | Satellite GPS live tracking, turn-by-turn navigation, speed and ETA counters, traffic flow indicator, and detour alerts. |
-| **Module 3: AI Chatbot & Voice** | 10 | Multilingual chat (English, Hindi, Spanish, French, German, Tamil), Web Speech API Speech-to-Text & Text-to-Speech, tool calling for dining and safety. |
-| **Module 4: Nearby Discovery** | 15 | Google Places discovery covering attractions, pure vegetarian eateries, 24x7 hospitals, police stations, ATMs, fuel stations, with rating, distance, price, and open-now filters. |
-| **Module 5: Weather Intelligence** | 8 | Live Open-Meteo meteorological feed, temperature monitoring, 7-day forecast, rain probabilities (mm), severe weather alerts, destination comparison, and dynamic packing checklist. |
-| **Module 6: Route Intelligence** | 9 | Multi-modal comparison across Flights, Vande Bharat Trains, Interstate Buses, Outstation Taxis, and Metro connections with fares, carbon footprint, and highway toll estimates. |
+| **Module 2: Real-Time Travel** | 10 | Browser geolocation, map interface, distance calculations, and travel assistance. Live traffic and dynamic road navigation are not verified. |
+| **Module 3: AI Chatbot & Voice** | 10 | Travel conversation interface, conversation history, and browser speech features. AI responses depend on configured provider availability; real tool calling is not implemented. |
+| **Module 4: Nearby Discovery** | 15 | Provider-backed nearby place discovery across supported categories. Results and available attributes depend on Google Places responses and credentials. |
+| **Module 5: Weather Intelligence** | 8 | Open-Meteo weather and forecast integration, destination comparison, and packing assistance. Optional weather fields may be unavailable when the provider does not return them. |
+| **Module 6: Route Intelligence** | 9 | Route intelligence interface. Verified live flight, train, bus, taxi, public transport, and toll integrations are not currently available. |
 | **Module 7: Budget & Expenses** | 10 | Velocity tracking, accommodation/food/transit breakdowns, UPI/cash/card transaction logging, remaining budget meters, and AI money-saving advice. |
-| **Module 8: Safety & 112 SOS Hub** | 9 | High-priority SOS panic trigger, WhatsApp live location sharing, 24x7 hospital finder, national helplines (112, 100, 108, 1363), and guardian contact manager. |
+| **Module 8: Safety & Emergency Information** | 9 | Emergency information, contact management, static location sharing, and nearby facility discovery when provider data is available. No real SOS dispatch is implemented. |
 | **Module 9: User Accounts** | 9 | JWT authentication, personal dashboard with trip analytics, travel style customization, saved trips, and bookmarked places library. |
-| **Module 10: Proactive AI** | 10 | Real-time proactive notifications for highway traffic diversions, monument preservation closures, departure optimization, and daily local insights. |
-| **Module 11: After Travel** | 7 | Comprehensive post-trip dossier, budget adherence scorecard, visited places history, photo journal gallery with tag filters, verified reviews, and AI travelogue generation. |
+| **Module 10: Proactive AI** | 10 | Proactive notification interface. Verified live traffic, attraction closure, and journey delay feeds are not available. |
+| **Module 11: After Travel** | 7 | Recorded expense summaries, photo URL journal, and account-associated reviews. Verified visited-place history and personalized future-trip suggestions are not implemented. |
 
 *Detailed verification matrix for every single feature is documented in [FEATURE_STATUS.md](./FEATURE_STATUS.md).*
 
 ---
 
-## 🛡️ Zero-Paid API Strategy & Key Configuration
+## External API Configuration & Billing
 
-TravelMate AI is built around a **Zero Paid API Subscription** guarantee. It runs fully functional out-of-the-box locally without requiring any credit card or paid services.
+TravelMate AI uses a combination of application code and external services. Some integrations require API credentials and may require billing or provider access. Features without verified providers are shown as unavailable rather than being populated with fabricated live data.
 
 ### 1. Google Maps Platform
-- **Integration**: Supports Google Maps JavaScript API, Google Places API, and Google Routes API.
+- **Integration**: Map rendering and Google Places discovery are integrated. Google Routes API is not currently used for verified road-route results.
 - **Provider Policy & Billing Disclosure**: Google Cloud provides a recurring $200 monthly free credit for developers, but Google Cloud Console requires billing to be activated for live API keys. Google Maps is **not** universally free.
 - **Key Restrictions Best Practice**: In Google Cloud Console, restrict your API key by:
   1. **HTTP Referrers**: `http://localhost:*`, `http://127.0.0.1:*`, or your production domain.
-  2. **API Restrictions**: Restrict specifically to `Maps JavaScript API`, `Places API (New)`, and `Routes API`.
-- **Zero-Breakage Fallback Guarantee**: If no Google Maps API key is configured, TravelMate AI automatically activates its interactive open coordinates engine and verified curated database, allowing interactive zoom, pan, marker selection, and route visualization without crashing or showing errors!
+  2. **API Restrictions**: Enable and restrict only the Google APIs actually used by the configured application. Verify the Places API version and permissions before deployment.
+- **Provider dependency**: Nearby place discovery depends on Google Places credentials and provider availability. The application does not substitute fabricated places when live results are unavailable.
 
 ### 2. Google Gemini API (Free Tier)
-- **Integration**: Uses Google Gemini 1.5 Flash via Google AI Studio (`https://aistudio.google.com/`).
-- **Quota Protection**: Incorporates an in-memory TTL response cache (1-hour TTL) and heuristic fallbacks to prevent quota exhaustion on free-tier limits.
+- **Integration**: Uses the official `google-genai` SDK. The configured model and API access must be verified before relying on generated responses.
+- **Quota Protection**: An in-memory response cache is implemented. The current trip planner does not use fabricated heuristic itinerary fallbacks when Gemini is unavailable.
 
 ### 3. Open-Meteo Weather
 - **Integration**: 100% Free Open Data REST API.
 - **No API Key Required**: Operates with zero subscriptions or authentication tokens.
 
 ### 4. Dynamic In-App Settings Configuration
-Users can add or update their Google Maps and Gemini API keys at any time via the in-app **Settings Modal** (accessible via the gear icon in the navigation bar) or via `.env`.
+API credentials are configured through the backend environment. Availability depends on valid credentials, provider permissions, quotas, and service configuration.
 
 ---
 
@@ -172,39 +172,29 @@ Frontend Web App will be running at:
 
 ## 🧪 Testing Report
 
-Both backend unit/integration tests and frontend production builds have been verified:
+Latest recorded automated test results:
 
-### Backend Test Suite (`pytest`)
-To execute the automated test suite:
-```bash
-cd C:\Users\HARSH\travelmate-ai\backend
-..\venv\Scripts\pytest -v tests/test_api.py
-```
-**Test Results**:
-```
-tests/test_api.py::test_root PASSED
-tests/test_api.py::test_health_check PASSED
-tests/test_api.py::test_auth_and_full_workflow PASSED (Auth, Trip Planner, Saved Trips, Nearby Discovery, Weather, Routes, Budget, Safety SOS, Proactive Feed, After Travel Summary)
-======================= 3 passed in 7.01s ========================
-```
+### Backend Tests (Pytest)
+- Tests passed: 29
+- Tests failed: 0
+- Total tests: 29
 
-### Frontend Production Build (`npm run build`)
-To execute TypeScript type checking and Vite production bundling:
-```bash
-cd C:\Users\HARSH\travelmate-ai\frontend
-npm run build
-```
-**Build Results**:
-```
-vite building client environment for production...
-✓ 2189 modules transformed.
-dist/index.html                   1.46 kB │ gzip:   0.82 kB
-dist/assets/index-CUJvKpAC.css   77.41 kB │ gzip:  11.91 kB
-dist/assets/index-CncETL7A.js   565.64 kB │ gzip: 158.61 kB
-✓ built in 1.81s with 0 errors
-```
+### Frontend Tests (Vitest)
+- Test files: 5 passed
+- Tests passed: 42
+- Tests failed: 0
 
----
+### Additional Validation
+- TypeScript: `npx tsc -b --pretty false` completed successfully.
+- Python compilation: `python3 -m compileall -q app tests` completed successfully.
+- Git whitespace validation: `git diff --check` completed successfully.
+
+### Testing Notes
+- Total automated tests passed: 71 (29 backend + 42 frontend).
+- Backend tests use an isolated temporary SQLite database and disable SMTP delivery.
+- Production Gmail verification and password-reset delivery require separate end-to-end verification.
+- Production build, live provider integration, and complete end-to-end module verification remain separate tasks.
+- These results do not claim that all 107 planned features are fully implemented or verified.
 
 ## 🚢 Production Deployment Guide
 
@@ -227,4 +217,4 @@ dist/assets/index-CncETL7A.js   565.64 kB │ gzip: 158.61 kB
 ---
 
 ## 📜 License & Compliance
-This software is developed for autonomous real-time travel assistance with full compliance with Google Maps Platform API terms, Google Gemini terms of service, and Open-Meteo open data guidelines.
+This software is developed as a travel planning and management application. External provider integrations must be configured and verified before their data or functionality is represented as live.

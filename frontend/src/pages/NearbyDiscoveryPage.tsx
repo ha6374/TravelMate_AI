@@ -23,7 +23,7 @@ import { MapViewer, MarkerPoint } from '../components/common/MapViewer';
 import { useUIStore } from '../store/uiStore';
 
 export const NearbyDiscoveryPage: React.FC = () => {
-  const { currentLocation, addToast } = useUIStore();
+  const { currentLocation, setCurrentLocation, setLocationPermissionGranted, addToast } = useUIStore();
   const [selectedCategory, setSelectedCategory] = useState('veg_restaurant');
   const [minRating, setMinRating] = useState<number>(4.0);
   const [distanceRadius, setDistanceRadius] = useState<number>(5000);
@@ -33,9 +33,10 @@ export const NearbyDiscoveryPage: React.FC = () => {
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [savedPlaceIds, setSavedPlaceIds] = useState<string[]>([]);
   const [selectedPlaceId, setSelectedPlaceId] = useState<string | null>(null);
+  const [provider, setProvider] = useState<string>('unavailable');
 
   const categories = [
-    { id: 'veg_restaurant', label: 'Pure Veg Food', icon: Leaf },
+    { id: 'veg_restaurant', label: 'Vegetarian Food Search', icon: Leaf },
     { id: 'tourist_attraction', label: 'Attractions', icon: Compass },
     { id: 'hotel', label: 'Hotels & Hostels', icon: Building2 },
     { id: 'restaurant', label: 'Restaurants', icon: Utensils },
@@ -48,18 +49,29 @@ export const NearbyDiscoveryPage: React.FC = () => {
   ];
 
   useEffect(() => {
-    fetchPlaces();
-  }, [selectedCategory, minRating, distanceRadius, openNowOnly]);
+    if (currentLocation) {
+      fetchPlaces();
+    } else {
+      setPlaces([]);
+      setProvider('unavailable');
+    }
+  }, [currentLocation, selectedCategory, minRating, distanceRadius, openNowOnly]);
 
   const fetchPlaces = async () => {
+    if (!currentLocation) {
+      addToast({
+        type: 'warning',
+        title: 'Location required',
+        message: 'Allow device location to search nearby places.',
+      });
+      return;
+    }
+
     setIsLoading(true);
     try {
-      const lat = currentLocation?.latitude || 26.9124;
-      const lng = currentLocation?.longitude || 75.7873;
-
       const data = await api.searchNearby({
-        latitude: lat,
-        longitude: lng,
+        latitude: currentLocation.latitude,
+        longitude: currentLocation.longitude,
         category: selectedCategory,
         radius_meters: distanceRadius,
         min_rating: minRating,
@@ -68,19 +80,69 @@ export const NearbyDiscoveryPage: React.FC = () => {
       });
 
       setPlaces(data.places || []);
+      setProvider(data.provider || 'unavailable');
     } catch (e) {
+      setPlaces([]);
+      setProvider('unavailable');
+      const apiMessage = (e as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail;
       addToast({
         type: 'error',
-        title: 'Discovery Notice',
-        message: 'Could not fetch POIs. Please retry.',
+        title: 'Discovery unavailable',
+        message: typeof apiMessage === 'string'
+          ? apiMessage
+          : 'The nearby places provider could not be reached. Please retry later.',
       });
     } finally {
       setIsLoading(false);
     }
   };
 
+  const requestDeviceLocation = () => {
+    if (!navigator.geolocation) {
+      addToast({
+        type: 'error',
+        title: 'Location unavailable',
+        message: 'This browser does not support device geolocation.',
+      });
+      return;
+    }
+
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        setCurrentLocation({
+          latitude: position.coords.latitude,
+          longitude: position.coords.longitude,
+        });
+        setLocationPermissionGranted(true);
+        addToast({
+          type: 'success',
+          title: 'Location updated',
+          message: 'Nearby search will use your device coordinates.',
+        });
+      },
+      () => {
+        setLocationPermissionGranted(false);
+        addToast({
+          type: 'warning',
+          title: 'Location permission not granted',
+          message: 'Allow location access in your browser to search nearby places.',
+        });
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
+    );
+  };
+
   const handleSavePlace = async (place: PlaceItem) => {
     try {
+      if (!place.id) {
+        addToast({
+          type: 'warning',
+          title: 'Cannot save this place',
+          message: 'The provider did not return a place identifier.',
+        });
+        return;
+      }
+
       if (savedPlaceIds.includes(place.id)) {
         addToast({
           type: 'info',
@@ -100,7 +162,7 @@ export const NearbyDiscoveryPage: React.FC = () => {
         longitude: place.longitude,
       });
 
-      setSavedPlaceIds((prev) => [...prev, place.id]);
+      setSavedPlaceIds((prev) => [...prev, place.id!]);
       addToast({
         type: 'success',
         title: 'Place Bookmarked',
@@ -115,17 +177,22 @@ export const NearbyDiscoveryPage: React.FC = () => {
     }
   };
 
-  const mapMarkers: MarkerPoint[] = places.map((p) => ({
-    id: p.id,
-    title: p.name,
-    latitude: p.latitude,
-    longitude: p.longitude,
-    address: p.address,
-    rating: p.rating,
-    isVegetarian: p.is_vegetarian,
-  }));
-
-  const centerCoords = currentLocation || { latitude: 26.9124, longitude: 75.7873 };
+  const mapMarkers: MarkerPoint[] = places
+    .filter((p) =>
+      typeof p.latitude === 'number' &&
+      Number.isFinite(p.latitude) &&
+      typeof p.longitude === 'number' &&
+      Number.isFinite(p.longitude)
+    )
+    .map((p, index) => ({
+      id: p.id || `${p.name}-${index}`,
+      title: p.name,
+      latitude: p.latitude as number,
+      longitude: p.longitude as number,
+      address: p.address || undefined,
+      rating: p.rating ?? undefined,
+      isVegetarian: p.is_vegetarian ?? undefined,
+    }));
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-6">
@@ -139,8 +206,28 @@ export const NearbyDiscoveryPage: React.FC = () => {
           Explore Nearby Points of Interest
         </h1>
         <p className="text-xs sm:text-sm text-brand-muted dark:text-dark-muted">
-          Vegetarian dining, 24x7 hospitals, police desks, ATMs, and multi-factor filters.
+          Search nearby places and local services using your device location and available provider data.
         </p>
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-3 p-4 rounded-2xl bg-brand-surface dark:bg-dark-card border border-brand-border dark:border-dark-border">
+        <div className="space-y-1">
+          <p className="text-sm font-bold text-brand-text dark:text-dark-text">
+            {currentLocation ? 'Device location available' : 'Device location required'}
+          </p>
+          <p className="text-xs text-brand-muted dark:text-dark-muted">
+            {currentLocation
+              ? 'Nearby searches use your current device coordinates.'
+              : 'No default city is used. Allow location access to begin searching.'}
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={requestDeviceLocation}
+          className="px-4 py-2.5 min-h-[42px] rounded-xl bg-brand-blue text-white text-xs font-bold hover:bg-blue-700"
+        >
+          {currentLocation ? 'Refresh Device Location' : 'Use Device Location'}
+        </button>
       </div>
 
       {/* Category Horizontal Scrolling Bar */}
@@ -235,24 +322,33 @@ export const NearbyDiscoveryPage: React.FC = () => {
       </div>
 
       {/* Interactive Map */}
-      <MapViewer
-        center={centerCoords}
-        markers={mapMarkers}
-        zoom={13}
-        height="340px"
-        selectedMarkerId={selectedPlaceId}
-        onMarkerClick={(m) => setSelectedPlaceId(String(m.id))}
-      />
+      {currentLocation ? (
+        <MapViewer
+          center={currentLocation}
+          markers={mapMarkers}
+          zoom={13}
+          height="340px"
+          selectedMarkerId={selectedPlaceId}
+          onMarkerClick={(m) => setSelectedPlaceId(String(m.id))}
+        />
+      ) : (
+        <div className="p-8 rounded-2xl bg-brand-surface dark:bg-dark-card border border-dashed border-brand-border dark:border-dark-border text-center">
+          <MapPin className="w-8 h-8 mx-auto mb-2 text-brand-muted dark:text-dark-muted" />
+          <p className="text-sm font-semibold text-brand-text dark:text-dark-text">
+            Enable device location to view the nearby map.
+          </p>
+        </div>
+      )}
 
       {/* Places Grid */}
       <div className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="font-extrabold text-base text-brand-text dark:text-dark-text flex items-center gap-2">
-            <span>Verified Results ({places.length})</span>
+            <span>Search Results ({places.length})</span>
             {isLoading && <RefreshCw className="w-4 h-4 animate-spin text-brand-blue" />}
           </h2>
           <span className="text-xs text-brand-muted dark:text-dark-muted">
-            Provider: Google Places & Curated Dataset
+            Provider: {provider === 'google_places_api' ? 'Google Places' : 'Unavailable'}
           </span>
         </div>
 
@@ -264,14 +360,23 @@ export const NearbyDiscoveryPage: React.FC = () => {
           </div>
         ) : places.length > 0 ? (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-            {places.map((place) => {
-              const isSaved = savedPlaceIds.includes(place.id);
-              const isSelected = selectedPlaceId === place.id;
+            {places.map((place, index) => {
+              const markerId = place.id || `${place.name}-${index}`;
+              const isSaved = Boolean(place.id && savedPlaceIds.includes(place.id));
+              const isSelected = selectedPlaceId === markerId;
 
               return (
                 <div
-                  key={place.id}
-                  onClick={() => setSelectedPlaceId(place.id)}
+                  key={markerId}
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => setSelectedPlaceId(markerId)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter' || event.key === ' ') {
+                      event.preventDefault();
+                      setSelectedPlaceId(markerId);
+                    }
+                  }}
                   className={`rounded-2xl overflow-hidden bg-brand-surface dark:bg-dark-card border transition-colors flex flex-col justify-between cursor-pointer ${
                     isSelected
                       ? 'border-brand-blue ring-2 ring-brand-blue/25'
@@ -279,11 +384,18 @@ export const NearbyDiscoveryPage: React.FC = () => {
                   }`}
                 >
                   <div className="relative h-44 w-full bg-brand-bg dark:bg-dark-subtle overflow-hidden">
-                    <img
-                      src={place.photos?.[0] || 'https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?auto=format&fit=crop&w=600&q=80'}
-                      alt={place.name}
-                      className="w-full h-full object-cover"
-                    />
+                    {place.photos?.[0] ? (
+                      <img
+                        src={place.photos[0]}
+                        alt={place.name}
+                        className="w-full h-full object-cover"
+                        loading="lazy"
+                      />
+                    ) : (
+                      <div className="w-full h-full flex items-center justify-center text-brand-muted dark:text-dark-muted">
+                        <MapPin className="w-10 h-10" />
+                      </div>
+                    )}
 
                     {place.is_vegetarian && (
                       <span className="absolute top-3 left-3 px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-600 text-white flex items-center gap-1">
@@ -316,29 +428,43 @@ export const NearbyDiscoveryPage: React.FC = () => {
                         <span className="text-[11px] font-bold uppercase tracking-wider text-teal-700 dark:text-brand-teal">
                           {place.category.replace(/_/g, ' ')}
                         </span>
-                        <div className="flex items-center gap-1 text-xs font-bold text-amber-500">
-                          <Star className="w-3.5 h-3.5 fill-current" />
-                          <span>{place.rating}</span>
-                          <span className="text-[11px] text-brand-muted dark:text-dark-muted font-normal">
-                            ({place.user_ratings_total})
-                          </span>
-                        </div>
+                        {place.rating != null && (
+                          <div className="flex items-center gap-1 text-xs font-bold text-amber-500">
+                            <Star className="w-3.5 h-3.5 fill-current" />
+                            <span>{place.rating.toFixed(1)}</span>
+                            {place.user_ratings_total != null && (
+                              <span className="text-[11px] text-brand-muted dark:text-dark-muted font-normal">
+                                ({place.user_ratings_total})
+                              </span>
+                            )}
+                          </div>
+                        )}
                       </div>
 
                       <h3 className="font-bold text-base text-brand-text dark:text-dark-text">
                         {place.name}
                       </h3>
                       <p className="text-xs text-brand-muted dark:text-dark-muted leading-snug">
-                        {place.address}
+                        {place.address || 'Address not provided by the places provider.'}
                       </p>
                     </div>
 
                     <div className="pt-3 border-t border-brand-border dark:border-dark-border flex items-center justify-between text-xs">
                       <span className="font-semibold text-brand-text dark:text-dark-text">
-                        {place.distance_km} km away
+                        {place.distance_km != null
+                          ? `~${place.distance_km.toFixed(1)} km straight-line`
+                          : 'Distance unavailable'}
                       </span>
-                      <span className={`font-bold ${place.is_open ? 'text-emerald-600 dark:text-emerald-400' : 'text-brand-muted dark:text-dark-muted'}`}>
-                        {place.is_open ? 'Open Now' : 'Closed'}
+                      <span className={`font-bold ${
+                        place.is_open === true
+                          ? 'text-emerald-600 dark:text-emerald-400'
+                          : 'text-brand-muted dark:text-dark-muted'
+                      }`}>
+                        {place.is_open === true
+                          ? 'Open Now'
+                          : place.is_open === false
+                            ? 'Closed'
+                            : 'Hours unavailable'}
                       </span>
                     </div>
                   </div>
@@ -351,7 +477,11 @@ export const NearbyDiscoveryPage: React.FC = () => {
             <MapPin className="w-8 h-8 text-brand-muted dark:text-dark-muted mx-auto" />
             <h3 className="font-bold text-sm text-brand-text dark:text-dark-text">No Matching Places Found</h3>
             <p className="text-xs text-brand-muted dark:text-dark-muted">
-              Try expanding the radius or lowering the minimum rating filter.
+              {currentLocation
+                ? provider === 'unavailable'
+                  ? 'The places provider is unavailable or not configured. Please try again later.'
+                  : 'No matching places were returned by Google Places. Try changing your filters.'
+                : 'Allow device location to search for places near you.'}
             </p>
           </div>
         )}

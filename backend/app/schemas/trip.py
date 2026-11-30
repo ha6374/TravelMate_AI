@@ -10,10 +10,14 @@ class ActivityBase(BaseModel):
     location_name: Optional[str] = None
     latitude: Optional[float] = None
     longitude: Optional[float] = None
-    estimated_cost: Optional[float] = Field(default=0.0, ge=0)
+    estimated_cost: Optional[float] = Field(default=None, ge=0)
     booking_status: Optional[str] = "not_booked"
     category: Optional[str] = "sightseeing"
     duration_hours: Optional[float] = Field(default=1.5, gt=0)
+    location_verified: bool = False
+    location_source: Optional[str] = None
+    price_source: Optional[str] = None
+    price_is_live: bool = False
 
 
 class ActivityCreate(ActivityBase):
@@ -49,7 +53,7 @@ class TripDayBase(BaseModel):
 class TripDayResponse(TripDayBase):
     id: int
     trip_id: int
-    activities: List[ActivityResponse] = []
+    activities: List[ActivityResponse] = Field(default_factory=list)
     model_config = ConfigDict(from_attributes=True)
 
 
@@ -61,7 +65,7 @@ class TripPlanGenerateRequest(BaseModel):
     budget_currency: str = "INR"
     party_type: str = "solo"  # solo, group, family, couple
     group_size: int = Field(default=1, gt=0)
-    interests: List[str] = ["sightseeing", "food", "culture"]
+    interests: List[str] = Field(default_factory=lambda: ["sightseeing", "food", "culture"])
     dietary: Optional[str] = "any"
     pace: Optional[str] = "moderate"
     notes: Optional[str] = None
@@ -115,6 +119,6 @@ class TripResponse(BaseModel):
     cover_image_url: Optional[str] = None
     ai_generated: Optional[Dict[str, Any]] = None
     created_at: datetime
-    days: List[TripDayResponse] = []
+    days: List[TripDayResponse] = Field(default_factory=list)
 
     model_config = ConfigDict(from_attributes=True)

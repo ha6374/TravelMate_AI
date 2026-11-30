@@ -35,7 +35,6 @@ vi.mock('../services/api', () => ({
     getSavedPlaces: vi.fn(),
     deleteSavedPlace: vi.fn(),
     getHealth: vi.fn(),
-    updateApiKeys: vi.fn(),
     triggerSOS: vi.fn(),
     shareLocation: vi.fn(),
     logout: vi.fn(),
@@ -128,10 +127,12 @@ describe('Part 3 Frontend Critical Fixes & Backend Integration', () => {
       fireEvent.click(screen.getByRole('button', { name: /send message/i }));
 
       await waitFor(() => {
-        expect(mockedApi.sendMessage).toHaveBeenCalledWith(42, 'Suggest veg restaurants', 'en', {
-          lat: 28.6139,
-          lng: 77.209,
-        });
+        expect(mockedApi.sendMessage).toHaveBeenCalledWith(
+          42,
+          'Suggest veg restaurants',
+          'en',
+          undefined
+        );
         expect(screen.getByText('Real backend AI reply for User 10')).toBeInTheDocument();
       });
 
@@ -185,10 +186,12 @@ describe('Part 3 Frontend Critical Fixes & Backend Integration', () => {
       fireEvent.click(screen.getByRole('button', { name: /send message/i }));
 
       await waitFor(() => {
-        expect(mockedApi.sendMessage).toHaveBeenCalledWith(77, 'Hello AI', 'en', {
-          lat: 28.6139,
-          lng: 77.209,
-        });
+        expect(mockedApi.sendMessage).toHaveBeenCalledWith(
+          77,
+          'Hello AI',
+          'en',
+          undefined
+        );
         expect(screen.getByRole('alert')).toHaveTextContent(/AI service temporarily unavailable/i);
       });
       expect(screen.queryByText(/encountered a momentary network error/i)).not.toBeInTheDocument();
@@ -394,45 +397,67 @@ describe('Part 3 Frontend Critical Fixes & Backend Integration', () => {
     });
   });
 
-  describe('SettingsModal Admin Access Control', () => {
-    it('hides API key management controls from normal traveler accounts', async () => {
+  describe('SettingsModal Read-Only Settings', () => {
+    it('renders integration health without API key management controls', async () => {
       mockedApi.getHealth.mockResolvedValue({
         status: 'healthy',
         integrations: {
-          open_meteo: { provider: 'Open-Meteo', api_key_configured: true },
+          google_maps: {
+            provider: 'Google Maps Platform',
+            status: 'configured',
+          },
+          gemini_ai: {
+            provider: 'Google Gemini',
+            status: 'unavailable',
+          },
         },
       });
+
       useUIStore.setState({ isSettingsOpen: true });
 
       renderWithProviders(<SettingsModal />);
 
-      await waitFor(() => {
-        expect(screen.getByText(/API Key Management Restricted to Administrators/i)).toBeInTheDocument();
-      });
-      expect(screen.queryByPlaceholderText(/Enter Google Maps server API key/i)).not.toBeInTheDocument();
-      expect(screen.queryByRole('button', { name: /Save & Apply Settings/i })).not.toBeInTheDocument();
+      expect(
+        screen.getByRole('heading', { name: 'Application Settings' })
+      ).toBeInTheDocument();
+
+      expect(
+        await screen.findByText('Google Maps Platform')
+      ).toBeInTheDocument();
+
+      expect(screen.getByText('Configured')).toBeInTheDocument();
+      expect(screen.getByText('Unavailable')).toBeInTheDocument();
+
+      expect(
+        screen.queryByPlaceholderText(/Enter Google Maps server API key/i)
+      ).not.toBeInTheDocument();
+
+      expect(
+        screen.queryByRole('button', { name: /Save & Apply Settings/i })
+      ).not.toBeInTheDocument();
     });
 
-    it('allows admin users to submit API keys and handles 403 errors honestly without local cache', async () => {
-      useAuthStore.setState({
-        isAuthenticated: true,
-        user: { id: 1, email: 'admin@travelmate.ai', full_name: 'Admin', role: 'admin' },
+    it('preserves Light, Dark, and System theme controls', () => {
+      mockedApi.getHealth.mockResolvedValue({
+        status: 'healthy',
+        integrations: {},
       });
-      mockedApi.getHealth.mockResolvedValue({ status: 'healthy', integrations: {} });
-      mockedApi.updateApiKeys.mockRejectedValue({ response: { status: 403, data: { detail: 'Forbidden' } } });
-      useUIStore.setState({ isSettingsOpen: true });
+
+      useUIStore.setState({ isSettingsOpen: true, theme: 'light' });
 
       renderWithProviders(<SettingsModal />);
 
-      const mapsInput = await screen.findByPlaceholderText(/Enter Google Maps server API key/i);
-      fireEvent.change(mapsInput, { target: { value: 'AIzaTestSecret123' } });
-      fireEvent.click(screen.getByRole('button', { name: /Save & Apply Settings/i }));
+      expect(
+        screen.getByRole('button', { name: 'Set Light theme' })
+      ).toHaveAttribute('aria-pressed', 'true');
 
-      await waitFor(() => {
-        expect(screen.getByRole('alert')).toHaveTextContent(/403/i);
-      });
-      expect(localStorage.getItem('google_maps_api_key')).toBeNull();
-      expect(localStorage.getItem('gemini_api_key')).toBeNull();
+      expect(
+        screen.getByRole('button', { name: 'Set Dark theme' })
+      ).toBeInTheDocument();
+
+      expect(
+        screen.getByRole('button', { name: 'Set System theme' })
+      ).toBeInTheDocument();
     });
   });
 
@@ -460,11 +485,14 @@ describe('Part 3 Frontend Critical Fixes & Backend Integration', () => {
   describe('SOSModal Honest Status Reporting', () => {
     it('does not show fake Emergency SOS Broadcasted on backend failure', async () => {
       mockedApi.triggerSOS.mockRejectedValue(new Error('Network Error'));
-      useUIStore.setState({ isSOSModalOpen: true });
+      useUIStore.setState({
+        isSOSModalOpen: true,
+        currentLocation: { latitude: 22.7196, longitude: 75.8577 },
+      });
 
       renderWithProviders(<SOSModal />);
 
-      fireEvent.click(screen.getByRole('button', { name: /TRIGGER IMMEDIATE SOS/i }));
+      fireEvent.click(screen.getByRole('button', { name: /PREPARE SOS MESSAGE/i }));
 
       await waitFor(() => {
         expect(screen.getByRole('alert')).toHaveTextContent(/No emergency alert was sent/i);
@@ -475,23 +503,26 @@ describe('Part 3 Frontend Critical Fixes & Backend Integration', () => {
 
     it('clearly communicates when SOS is only recorded locally without external SMS/email delivery', async () => {
       mockedApi.triggerSOS.mockResolvedValue({
-        status: 'SOS_DISPATCHED',
-        notified_contacts_count: 1,
+        status: 'NOT_DISPATCHED',
+        notified_contacts_count: 0,
         sms_payload: 'EMERGENCY SOS from Rohan Sharma!',
         recommended_first_action: 'Dial 112 immediately',
       });
-      useUIStore.setState({ isSOSModalOpen: true });
+      useUIStore.setState({
+        isSOSModalOpen: true,
+        currentLocation: { latitude: 22.7196, longitude: 75.8577 },
+      });
 
       renderWithProviders(<SOSModal />);
 
-      fireEvent.click(screen.getByRole('button', { name: /TRIGGER IMMEDIATE SOS/i }));
+      fireEvent.click(screen.getByRole('button', { name: /PREPARE SOS MESSAGE/i }));
 
       await waitFor(() => {
         expect(
-          screen.getByText(/SOS Logged Locally \(External SMS\/Email Delivery Unavailable\)/i)
+          screen.getByText(/SOS Not Dispatched/i)
         ).toBeInTheDocument();
       });
-      expect(screen.getByText(/automated external SMS\/email\/police dispatch is not configured/i)).toBeInTheDocument();
+      expect(screen.getByText(/No alert was sent/i)).toBeInTheDocument();
     });
   });
 });

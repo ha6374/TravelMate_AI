@@ -86,7 +86,7 @@ export const useUIStore = create<UIState>((set, get) => {
   return {
     theme: initialTheme,
     resolvedTheme: initialResolved,
-    currentLocation: { latitude: 28.6139, longitude: 77.2090 },
+    currentLocation: null,
     locationPermissionGranted: false,
     isSettingsOpen: false,
     isSOSModalOpen: false,

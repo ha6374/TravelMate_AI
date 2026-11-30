@@ -52,23 +52,23 @@ export const DashboardPage: React.FC = () => {
       setDashboard(dashData);
 
       const primaryCity =
-        dashData?.recent_trips?.[0]?.destination?.split(',')[0]?.trim() || 'Jaipur';
+        dashData?.recent_trips?.[0]?.destination?.split(',')[0]?.trim() || null;
 
-      const lat = currentLocation?.latitude || 28.6139;
-      const lng = currentLocation?.longitude || 77.2090;
+      const lat = currentLocation?.latitude;
+      const lng = currentLocation?.longitude;
 
       const [feedData, weatherData, recsData, safetyData, expData] = await Promise.all([
         typeof api.getProactiveFeed === 'function'
           ? api.getProactiveFeed(primaryCity).catch(() => null)
           : Promise.resolve(null),
         typeof api.getWeatherForecast === 'function'
-          ? api.getWeatherForecast(primaryCity).catch(() => null)
+          ? (primaryCity ? api.getWeatherForecast(primaryCity).catch(() => null) : Promise.resolve(null))
           : Promise.resolve(null),
         typeof api.getDestinationRecommendations === 'function'
           ? api.getDestinationRecommendations().catch(() => null)
           : Promise.resolve(null),
         typeof api.getSafetyHub === 'function'
-          ? api.getSafetyHub(lat, lng).catch(() => null)
+          ? (lat != null && lng != null ? api.getSafetyHub(lat, lng).catch(() => null) : Promise.resolve(null))
           : Promise.resolve(null),
         typeof api.getExpenses === 'function'
           ? api.getExpenses().catch(() => [])
@@ -257,8 +257,13 @@ export const DashboardPage: React.FC = () => {
                 ₹{Number(stats.total_spent_inr || 0).toLocaleString()}
               </p>
               <span className="text-xs text-brand-muted dark:text-dark-muted font-medium block">
-                Total logged in {stats.currency || 'INR'}
+                INR expenses only
               </span>
+              {stats.excluded_currency_expense_count > 0 && (
+                <span className="text-xs text-amber-600 dark:text-amber-400 block">
+                  {stats.excluded_currency_expense_count} foreign-currency expense(s) excluded
+                </span>
+              )}
             </div>
 
             <div className="p-5 rounded-2xl bg-brand-surface dark:bg-dark-card border border-brand-border dark:border-dark-border space-y-1.5">

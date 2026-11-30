@@ -86,7 +86,6 @@ describe('Authentication UI & Flows', () => {
       expect(screen.getByPlaceholderText(/rohan@example\.com/i)).toBeInTheDocument();
       expect(screen.getByPlaceholderText('••••••••')).toBeInTheDocument();
       expect(screen.getByRole('button', { name: /sign in to account/i })).toBeInTheDocument();
-      expect(screen.getByText(/1-Click Sign In/i)).toBeInTheDocument();
     });
 
     it('toggles password visibility', () => {
@@ -109,20 +108,20 @@ describe('Authentication UI & Flows', () => {
       }
     });
 
-    it('executes 1-click demo login', async () => {
+    it('does not expose a demo login shortcut', () => {
       render(
         <BrowserRouter>
           <LoginPage />
         </BrowserRouter>
       );
 
-      const demoBtn = screen.getByRole('button', { name: /1-Click Sign In/i });
-      fireEvent.click(demoBtn);
+      expect(
+        screen.queryByRole('button', { name: /1-Click Sign In/i })
+      ).not.toBeInTheDocument();
 
-      await waitFor(() => {
-        expect(useAuthStore.getState().isAuthenticated).toBe(true);
-        expect(useAuthStore.getState().user?.email).toBe('demo@travelmate.ai');
-      });
+      expect(
+        screen.getByRole('button', { name: /sign in to account/i })
+      ).toBeInTheDocument();
     });
   });
 

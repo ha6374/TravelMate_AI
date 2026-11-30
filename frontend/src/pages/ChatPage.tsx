@@ -43,10 +43,10 @@ export const ChatPage: React.FC = () => {
   ];
 
   const quickPills = [
-    'Find pure vegetarian restaurants near me',
-    'What is the best route between Delhi and Jaipur?',
-    'Current weather and smart packing tips for Goa',
-    'Emergency helplines and nearby hospital directory',
+    'How can I find vegetarian restaurants nearby?',
+    'How can I compare travel routes?',
+    'What should I consider when packing for a trip?',
+    'What should I do in a travel emergency?',
     'Tips for solo backpackers in Varanasi',
   ];
 
@@ -296,7 +296,7 @@ export const ChatPage: React.FC = () => {
             AI Travel Assistant & Voice Companion
           </h1>
           <p className="text-xs sm:text-sm text-brand-muted dark:text-dark-muted">
-            Multilingual dialogue, speech synthesis, real-time tool orchestration, and local advice.
+            Multilingual AI conversations and browser-based speech assistance.
           </p>
         </div>
 
@@ -380,7 +380,7 @@ export const ChatPage: React.FC = () => {
                 <span>Start your personal travel conversation</span>
               </div>
               <p>
-                Ask about day-by-day itineraries, pure vegetarian dining, live routes and fares, weather packing tips, or safety guidelines.
+                Ask travel questions, get planning guidance, or learn about safety precautions.
               </p>
             </div>
           ) : null}
@@ -414,32 +414,7 @@ export const ChatPage: React.FC = () => {
                   >
                     <p className="whitespace-pre-wrap break-words">{m.content}</p>
 
-                    {m.metadata_json?.places_suggestions && (
-                      <div className="mt-3 pt-3 border-t border-brand-border dark:border-dark-border space-y-2">
-                        <span className="text-[11px] font-bold uppercase tracking-wider text-teal-700 dark:text-brand-teal block">
-                          Verified Dining Recommendations:
-                        </span>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
-                          {m.metadata_json.places_suggestions.map((p: any, pIdx: number) => (
-                            <div
-                              key={pIdx}
-                              className="p-2.5 rounded-xl bg-brand-surface dark:bg-dark-card border border-brand-border dark:border-dark-border space-y-1"
-                            >
-                              <div className="flex items-center justify-between font-bold text-brand-text dark:text-dark-text">
-                                <span className="truncate">{p.name}</span>
-                                <span className="text-amber-500">★ {p.rating}</span>
-                              </div>
-                              <p className="text-[11px] text-brand-muted dark:text-dark-muted">
-                                {p.highlight}
-                              </p>
-                              <span className="text-[10px] text-teal-700 dark:text-brand-teal font-semibold block">
-                                Distance: {p.distance}
-                              </span>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    )}
+
                   </div>
 
                   <div className={`flex items-center gap-2 text-[11px] text-brand-muted dark:text-dark-muted ${isUser ? 'justify-end' : 'justify-start'}`}>
@@ -468,7 +443,7 @@ export const ChatPage: React.FC = () => {
               </div>
               <div className="p-3 rounded-2xl bg-brand-bg dark:bg-dark-subtle border border-brand-border dark:border-dark-border text-brand-muted dark:text-dark-muted text-xs flex items-center gap-2">
                 <RefreshCw className="w-3.5 h-3.5 animate-spin text-brand-blue" />
-                <span>TravelMate AI is formulating verified recommendations...</span>
+                <span>TravelMate AI is preparing a response...</span>
               </div>
             </div>
           )}

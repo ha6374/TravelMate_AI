@@ -22,3 +22,9 @@ dist-ssr/
 Thumbs.db
 .vscode/
 .idea/
+
+# Production environment and local backups
+.env.production
+*.backup
+*.backup-*
+*backup-*

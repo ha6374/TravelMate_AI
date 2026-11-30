@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { Compass, Mail, Lock, LogIn, Sparkles, AlertCircle, Eye, EyeOff, Smartphone, CheckCircle2 } from 'lucide-react';
+import { Compass, Mail, Lock, LogIn, AlertCircle, Eye, EyeOff, Smartphone, CheckCircle2, RefreshCw } from 'lucide-react';
 import { useAuthStore } from '../store/authStore';
 import { useUIStore } from '../store/uiStore';
+import { api } from '../services/api';
 
 export const LoginPage: React.FC = () => {
   const navigate = useNavigate();
@@ -15,6 +16,9 @@ export const LoginPage: React.FC = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(false);
   const [error, setError] = useState('');
+  const [showResendVerification, setShowResendVerification] = useState(false);
+  const [resending, setResending] = useState(false);
+  const [resendMessage, setResendMessage] = useState('');
 
   const sessionExpired = searchParams.get('session_expired');
   const verifiedNotice = searchParams.get('verified');
@@ -22,6 +26,8 @@ export const LoginPage: React.FC = () => {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    setShowResendVerification(false);
+    setResendMessage('');
 
     if (!identifier.trim()) {
       setError('Please enter your email address or Indian mobile number.');
@@ -41,26 +47,40 @@ export const LoginPage: React.FC = () => {
       });
       navigate('/dashboard');
     } else {
-      setError(result.error || 'Invalid credentials. You can also use the 1-Click Demo account below.');
+      const loginError = result.error || 'Invalid credentials. Please check your email and password.';
+      setError(loginError);
+
+      const isUnverified = /not verified|verify your email|email is unverified/i.test(loginError);
+      const isEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(identifier.trim());
+
+      setShowResendVerification(isUnverified && isEmail);
     }
   };
 
-  const handleDemoLogin = async () => {
-    setError('');
-    setIdentifier('demo@travelmate.ai');
-    setPassword('password123');
-    const result = await login('demo@travelmate.ai', 'password123', true);
-    if (result.success) {
-      addToast({
-        type: 'success',
-        title: 'Demo Access Granted',
-        message: 'Logged in as Alex Traveler with pre-seeded trips and preferences.',
-      });
-      navigate('/dashboard');
-    } else {
-      setError(result.error || 'Demo login failed. Please ensure the backend is active.');
+  const handleResendVerification = async () => {
+    const email = identifier.trim().toLowerCase();
+
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      setResendMessage('Please enter your registered email address.');
+      return;
+    }
+
+    setResending(true);
+    setResendMessage('');
+
+    try {
+      const response = await api.resendVerification(email);
+      setResendMessage(response.message || 'Verification email sent. Please check your inbox and spam folder.');
+    } catch (err: any) {
+      setResendMessage(
+        err?.response?.data?.detail || 'Could not resend verification email. Please try again later.'
+      );
+    } finally {
+      setResending(false);
     }
   };
+
+
 
   return (
     <div className="min-h-[82vh] flex items-center justify-center px-3 sm:px-4 py-8 sm:py-12">
@@ -96,6 +116,28 @@ export const LoginPage: React.FC = () => {
           <div role="alert" className="p-3.5 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800 text-red-700 dark:text-red-300 text-xs flex items-start gap-2">
             <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
             <span>{error}</span>
+          </div>
+        )}
+
+        {showResendVerification && (
+          <div className="p-4 rounded-xl border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/30 space-y-3">
+            <p className="text-xs text-amber-900 dark:text-amber-200">
+              Your email address is not verified. Resend a verification link to your registered email.
+            </p>
+            <button
+              type="button"
+              onClick={handleResendVerification}
+              disabled={resending}
+              className="w-full py-2.5 min-h-[44px] rounded-xl bg-brand-blue hover:bg-blue-700 disabled:opacity-60 text-white font-bold text-xs flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <RefreshCw className={`w-4 h-4 ${resending ? 'animate-spin' : ''}`} />
+              <span>{resending ? 'Sending...' : 'Resend Verification Email'}</span>
+            </button>
+            {resendMessage && (
+              <p role="status" className="text-xs text-brand-text dark:text-dark-text">
+                {resendMessage}
+              </p>
+            )}
           </div>
         )}
 
@@ -179,18 +221,7 @@ export const LoginPage: React.FC = () => {
           </button>
         </form>
 
-        {/* 1-Click Demo Shortcut */}
         <div className="pt-3 border-t border-brand-border dark:border-dark-border text-center space-y-3">
-          <button
-            onClick={handleDemoLogin}
-            disabled={isLoading}
-            type="button"
-            className="w-full py-2.5 min-h-[44px] rounded-xl bg-brand-bg dark:bg-dark-subtle hover:border-brand-teal text-brand-text dark:text-dark-text border border-brand-border dark:border-dark-border text-xs font-bold transition-colors flex items-center justify-center gap-2 cursor-pointer"
-          >
-            <Sparkles className="w-4 h-4 text-brand-teal" />
-            <span>1-Click Sign In (Alex Traveler Demo)</span>
-          </button>
-
           <p className="text-xs text-brand-muted dark:text-dark-muted">
             Don't have an account yet?{' '}
             <Link to="/register" className="text-brand-blue dark:text-blue-400 font-bold hover:underline">

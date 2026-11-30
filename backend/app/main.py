@@ -24,6 +24,15 @@ async def lifespan(app: FastAPI):
     # 2. Database seeding
     db = SessionLocal()
     try:
+        # Production security: deactivate any existing default demo account.
+        if not settings.allow_demo_account:
+            existing_demo_user = db.query(User).filter(
+                User.email == "demo@travelmate.ai"
+            ).first()
+            if existing_demo_user and existing_demo_user.is_active:
+                existing_demo_user.is_active = False
+                db.commit()
+
         if settings.allow_demo_account:
             demo_user = db.query(User).filter(User.email == "demo@travelmate.ai").first()
             if not demo_user:

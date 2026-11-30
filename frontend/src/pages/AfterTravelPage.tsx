@@ -167,7 +167,7 @@ export const AfterTravelPage: React.FC = () => {
       addToast({
         type: 'success',
         title: 'Photo Added to Journal',
-        message: 'Your memory has been archived into your travelogue.',
+        message: "Your photo has been saved to this trip journal.",
       });
     } catch (e: any) {
       const status = e?.response?.status;
@@ -215,7 +215,7 @@ export const AfterTravelPage: React.FC = () => {
       addToast({
         type: 'success',
         title: 'Review Published',
-        message: 'Your verified rating and recommendation was submitted!',
+        message: 'Your review was submitted successfully.',
       });
     } catch (e: any) {
       addToast({
@@ -236,10 +236,10 @@ export const AfterTravelPage: React.FC = () => {
             <span>After Travel & Memory Journal</span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-extrabold text-brand-text dark:text-dark-text">
-            Post-Trip Dossier, Photos & AI Travelogue
+            Post-Trip Summary, Photos & Reviews
           </h1>
           <p className="text-xs sm:text-sm text-brand-muted dark:text-dark-muted">
-            AI travel summaries, expense audit reports, memory galleries, ratings, and future trip ideas.
+            Recorded trip expenses, personal photos, and traveler-submitted reviews.
           </p>
         </div>
 
@@ -299,7 +299,7 @@ export const AfterTravelPage: React.FC = () => {
                 Select a Trip for Your After-Travel Summary
               </h2>
               <p className="text-xs text-brand-muted dark:text-dark-muted">
-                Choose one of your saved trips below to view its AI travelogue, budget adherence, and trip photos.
+                Choose a saved trip to view recorded expenses, budget comparison, and photos.
               </p>
             </div>
           </div>
@@ -364,7 +364,7 @@ export const AfterTravelPage: React.FC = () => {
                 <div className="space-y-1">
                   <span className="text-xs uppercase tracking-wider font-extrabold text-brand-teal flex items-center gap-1.5">
                     <Sparkles className="w-4 h-4" />
-                    <span>AI Travelogue & Memory Story</span>
+                    <span>Recorded Expense Summary</span>
                   </span>
                   <h2 className="text-2xl font-extrabold">{summary.title}</h2>
                   <p className="text-xs text-slate-300">
@@ -373,10 +373,23 @@ export const AfterTravelPage: React.FC = () => {
                 </div>
 
                 <div className="sm:text-right">
-                  <span className="text-xs text-slate-300 block">Budget Adherence</span>
-                  <span className="text-2xl font-extrabold text-brand-teal">
-                    {summary.budget_adherence_percent}%
+                  <span className="text-xs text-slate-300 block">
+                    {summary.excluded_currency_expense_count > 0
+                      ? 'Recorded Spending (Trip Currency Only)'
+                      : 'Total Recorded Spending'}
                   </span>
+                  <span className="text-2xl font-extrabold text-brand-teal">
+                    {summary.budget_currency} {summary.total_spent.toFixed(2)}
+                  </span>
+                  <span className="text-xs text-slate-300 block mt-2">Budget Used</span>
+                  <span className="text-lg font-bold text-white">
+                    {summary.budget_adherence_percent != null ? `${summary.budget_adherence_percent}%` : 'Unavailable'}
+                  </span>
+                  {summary.excluded_currency_expense_count > 0 && (
+                    <span className="text-xs text-amber-200 block mt-1">
+                      {summary.excluded_currency_expense_count} expense(s) in other currencies excluded.
+                    </span>
+                  )}
                 </div>
               </div>
 
@@ -390,7 +403,7 @@ export const AfterTravelPage: React.FC = () => {
             <div className="p-5 sm:p-6 rounded-2xl bg-brand-surface dark:bg-dark-card border border-brand-border dark:border-dark-border space-y-4">
               <h3 className="font-extrabold text-base text-brand-text dark:text-dark-text flex items-center gap-2">
                 <MapPin className="w-4 h-4 text-brand-blue dark:text-blue-400" />
-                <span>Visited Places Chronicle</span>
+                <span>Recorded Visited Places</span>
               </h3>
 
               {summary.places_visited && summary.places_visited.length > 0 ? (
@@ -418,7 +431,7 @@ export const AfterTravelPage: React.FC = () => {
                   ))}
                 </div>
               ) : (
-                <p className="text-xs text-brand-muted dark:text-dark-muted">No visited places logged for this trip yet.</p>
+                <p className="text-xs text-brand-muted dark:text-dark-muted">No visited-place records are available for this trip yet.</p>
               )}
             </div>
           )}
@@ -495,7 +508,7 @@ export const AfterTravelPage: React.FC = () => {
                   Next Chapter
                 </span>
                 <h3 className="font-extrabold text-base text-brand-text dark:text-dark-text">
-                  AI Future Trip Recommendations Based on Your Travel Style
+                  Future Trip Recommendations
                 </h3>
               </div>
 
@@ -539,8 +552,11 @@ export const AfterTravelPage: React.FC = () => {
         <div className="lg:col-span-7 p-5 sm:p-6 rounded-2xl bg-brand-surface dark:bg-dark-card border border-brand-border dark:border-dark-border space-y-4">
           <h3 className="font-extrabold text-base text-brand-text dark:text-dark-text flex items-center gap-2">
             <Star className="w-4 h-4 text-amber-500 fill-current" />
-            <span>Traveler Reviews & Verified Ratings</span>
+            <span>Your Saved Place Reviews</span>
           </h3>
+          <p className="text-xs text-brand-muted dark:text-dark-muted">
+            These reviews are associated with your account and are not linked to the selected trip.
+          </p>
 
           {reviews.length > 0 ? (
             <div className="space-y-3">

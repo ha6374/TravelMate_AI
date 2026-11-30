@@ -104,22 +104,22 @@ export interface Conversation {
 }
 
 export interface PlaceItem {
-  id: string;
+  id?: string | null;
   name: string;
   category: string;
-  address: string;
-  latitude: number;
-  longitude: number;
-  rating: number;
-  user_ratings_total: number;
-  price_level?: number;
-  is_open: boolean;
+  address?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+  rating?: number | null;
+  user_ratings_total?: number | null;
+  price_level?: number | null;
+  is_open?: boolean | null;
   photos: string[];
-  phone?: string;
-  website?: string;
-  distance_km: number;
-  is_vegetarian: boolean;
-  source: string;
+  phone?: string | null;
+  website?: string | null;
+  distance_km?: number | null;
+  is_vegetarian?: boolean | null;
+  source?: string | null;
 }
 
 export interface DiscoveryResponse {
@@ -178,47 +178,51 @@ export interface TransportOption {
   mode: 'flight' | 'train' | 'bus' | 'taxi' | 'public_transport' | 'drive';
   provider: string;
   route_name: string;
-  departure_time: string;
-  arrival_time: string;
-  duration_str: string;
-  duration_minutes: number;
-  fare_estimated: number;
-  fare_currency: string;
-  distance_km: number;
-  frequency: string;
-  toll_estimate: number;
-  carbon_kg: number;
-  booking_reference_url?: string;
+  departure_time?: string | null;
+  arrival_time?: string | null;
+  duration_str?: string | null;
+  duration_minutes?: number | null;
+  fare_estimated?: number | null;
+  fare_currency?: string | null;
+  distance_km?: number | null;
+  frequency?: string | null;
+  toll_estimate?: number | null;
+  carbon_kg?: number | null;
+  booking_reference_url?: string | null;
   highlights: string[];
 }
 
 export interface MultiModalRoute {
   title: string;
-  total_duration_minutes: number;
-  total_fare: number;
+  total_duration_minutes?: number | null;
+  total_fare?: number | null;
   legs: {
     step_number: number;
     mode: string;
     from_point: string;
     to_point: string;
-    duration_minutes: number;
-    fare: number;
-    instructions: string;
+    duration_minutes?: number | null;
+    fare?: number | null;
+    instructions?: string | null;
   }[];
-  recommended_reason: string;
+  recommended_reason?: string | null;
 }
 
 export interface RouteComparison {
   origin: string;
   destination: string;
-  distance_km: number;
+  origin_coords?: { latitude: number; longitude: number } | null;
+  destination_coords?: { latitude: number; longitude: number } | null;
+  distance_km?: number | null;
   options: TransportOption[];
   multi_modal_routes: MultiModalRoute[];
-  fastest_option: string;
-  cheapest_option: string;
-  recommended_option: string;
-  toll_total_estimate: number;
+  fastest_option?: string | null;
+  cheapest_option?: string | null;
+  recommended_option?: string | null;
+  toll_total_estimate?: number | null;
   ai_route_advice: string;
+  provider: string;
+  data_verified: boolean;
 }
 
 export interface Expense {
@@ -255,10 +259,10 @@ export interface EmergencyFacility {
   id: string;
   name: string;
   type: string;
-  distance_km: number;
-  address: string;
-  phone: string;
-  is_open_24x7: boolean;
+  distance_km?: number | null;
+  address?: string | null;
+  phone?: string | null;
+  is_open_now?: boolean | null;
   latitude: number;
   longitude: number;
 }
@@ -276,7 +280,7 @@ export interface SafetyHubData {
   hospitals: EmergencyFacility[];
   police_stations: EmergencyFacility[];
   helplines: Helpline[];
-  location_safety_score: number;
+  location_safety_score?: number | null;
   safety_advisory: string;
   emergency_ai_guidance: string;
 }
@@ -323,8 +327,10 @@ export interface PostTripSummary {
   title: string;
   destination: string;
   dates: string;
+  budget_currency: string;
   total_spent: number;
-  budget_adherence_percent: number;
+  excluded_currency_expense_count: number;
+  budget_adherence_percent: number | null;
   places_visited: {
     name: string;
     category: string;
