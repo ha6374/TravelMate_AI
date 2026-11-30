@@ -20,7 +20,7 @@ class GeminiClient:
     def __init__(self):
         self.api_key = settings.GEMINI_API_KEY or os.getenv("GEMINI_API_KEY", "")
         self.client = None
-        self.model_name = "gemini-3.5-flash-lite"
+        self.model_name = "gemini-3.1-flash-lite"
         self._cache: Dict[str, Dict[str, Any]] = {}
         self._cache_ttl = 3600
 
