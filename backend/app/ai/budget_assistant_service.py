@@ -1,20 +1,21 @@
-from typing import List, Dict, Any, Optional
+from typing import List, Dict, Optional
+from collections import defaultdict
+
 from app.models.expense import Expense
 from app.schemas.budget import BudgetSummaryResponse, BudgetCategoryBreakdown
 
+
 class BudgetAssistantService:
-    """
-    Module 7: Budget & Expense Intelligence Service
-    Calculates spending velocity, category breakdowns, over-budget alerts,
-    and returns tailored cost-saving recommendations.
-    """
+    """Calculate expense totals and budget status without inventing projections."""
+
     CATEGORY_DEFAULTS = {
-        "accommodation": 0.35,
+        "accommodation": 0.30,
         "food": 0.25,
         "transportation": 0.20,
         "activity": 0.12,
         "shopping": 0.05,
-        "other": 0.03
+        "emergency": 0.05,
+        "other": 0.03,
     }
 
     @classmethod
@@ -23,66 +24,110 @@ class BudgetAssistantService:
         total_budget: float,
         expenses: List[Expense],
         trip_id: Optional[int] = None,
-        currency: str = "INR"
+        currency: str = "INR",
     ) -> BudgetSummaryResponse:
-        total_spent = sum([e.amount for e in expenses])
-        remaining = max(0.0, total_budget - total_spent)
 
-        # Categorize
-        cat_spending: Dict[str, float] = {k: 0.0 for k in cls.CATEGORY_DEFAULTS.keys()}
-        for exp in expenses:
-            cat = exp.category.lower() if exp.category else "other"
-            if cat not in cat_spending:
-                cat_spending[cat] = 0.0
-            cat_spending[cat] += exp.amount
+        currency = (currency or "INR").upper()
+        currency_totals: Dict[str, float] = defaultdict(float)
 
-        categories_breakdown: List[BudgetCategoryBreakdown] = []
-        for cat, spent in cat_spending.items():
-            ratio = cls.CATEGORY_DEFAULTS.get(cat, 0.05)
+        for expense in expenses:
+            expense_currency = (expense.currency or "INR").upper()
+            currency_totals[expense_currency] += float(expense.amount or 0)
+
+        if any(code != currency for code in currency_totals):
+            raise ValueError(
+                "Expenses contain different currencies. "
+                "Convert them to the trip currency before calculating the budget."
+            )
+
+        total_spent = round(sum(currency_totals.values()), 2)
+        total_budget = max(0.0, float(total_budget or 0))
+        remaining = round(max(0.0, total_budget - total_spent), 2)
+
+        category_spending: Dict[str, float] = {
+            category: 0.0 for category in cls.CATEGORY_DEFAULTS
+        }
+
+        for expense in expenses:
+            category = (expense.category or "other").strip().lower()
+            if category not in category_spending:
+                category = "other"
+            category_spending[category] += float(expense.amount or 0)
+
+        categories = []
+
+        for category, ratio in cls.CATEGORY_DEFAULTS.items():
             allocated = total_budget * ratio
-            pct = round((spent / allocated * 100) if allocated > 0 else 0.0, 1)
-            categories_breakdown.append(BudgetCategoryBreakdown(
-                category=cat.capitalize(),
-                allocated=round(allocated, 2),
-                spent=round(spent, 2),
-                percentage_used=pct
-            ))
+            spent = category_spending[category]
 
-        # Alert status
-        pct_used = (total_spent / total_budget * 100) if total_budget > 0 else 0
-        is_over = total_spent > total_budget
-        if is_over:
-            status_alert = f"CRITICAL: Budget exceeded by {currency} {round(total_spent - total_budget, 2)}! Implement cost-saving measures immediately."
-        elif pct_used >= 80:
-            status_alert = f"WARNING: {round(pct_used, 1)}% of total budget consumed. {currency} {round(remaining, 2)} remaining."
-        elif pct_used >= 50:
-            status_alert = f"MODERATE: Spending is on track. {round(100 - pct_used, 1)}% budget still available."
+            categories.append(
+                BudgetCategoryBreakdown(
+                    category=category.capitalize(),
+                    allocated=round(allocated, 2),
+                    spent=round(spent, 2),
+                    percentage_used=round(
+                        spent / allocated * 100 if allocated > 0 else 0.0,
+                        1,
+                    ),
+                )
+            )
+
+        percentage_used = (
+            total_spent / total_budget * 100 if total_budget > 0 else 0.0
+        )
+        is_over_budget = total_spent > total_budget
+
+        if is_over_budget:
+            status_alert = (
+                f"Budget exceeded by {currency} "
+                f"{round(total_spent - total_budget, 2)}."
+            )
         else:
-            status_alert = f"HEALTHY: Budget in prime condition. Only {round(pct_used, 1)}% used so far."
+            status_alert = (
+                f"{round(percentage_used, 1)}% of budget used. "
+                f"{currency} {remaining:.2f} remaining."
+            )
 
-        # Money saving tips
-        tips = [
-            "Use UPI or QR payments instead of currency conversion counters or ATM credit cards to eliminate surcharge fees.",
-            "Purchase a multi-day City Metro Smart Card to save 30% over individual transit tokens.",
-            "Opt for iconic local dining thalis or reputable heritage dhabas which offer authentic gourmet food at a third of 5-star hotel restaurant costs.",
-            "Book government ASI monument passes online directly via ASI portals for a flat Rs 25-50 discount per ticket."
-        ]
+        expense_days = {
+            expense.date for expense in expenses if expense.date
+        }
+        daily_average = (
+            total_spent / len(expense_days) if expense_days else 0.0
+        )
 
-        if cat_spending.get("food", 0) > (total_budget * 0.35):
-            tips.insert(0, "Notice: Food expenditure is tracking higher than average. Try dining at reputable mid-tier cafes or vegetarian family bistros.")
-        if cat_spending.get("transportation", 0) > (total_budget * 0.28):
-            tips.insert(0, "Notice: Transport spending is high. Combine nearby attractions or take metro/e-rickshaws for short 1-2 km hops.")
+        suggestions = []
+
+        if is_over_budget:
+            suggestions.append(
+                "Your recorded expenses exceed the budget. Review recent "
+                "expenses and adjust remaining spending."
+            )
+
+        if category_spending["food"] > total_budget * 0.30:
+            suggestions.append(
+                "Food spending is relatively high compared with the total budget."
+            )
+
+        if category_spending["transportation"] > total_budget * 0.25:
+            suggestions.append(
+                "Review transportation expenses and consider combining nearby trips."
+            )
+
+        if not suggestions:
+            suggestions.append(
+                "Continue recording expenses to keep your budget information accurate."
+            )
 
         return BudgetSummaryResponse(
             trip_id=trip_id,
             total_budget=round(total_budget, 2),
-            total_spent=round(total_spent, 2),
-            remaining_budget=round(remaining, 2),
+            total_spent=total_spent,
+            remaining_budget=remaining,
             currency=currency,
-            daily_average_spent=round(total_spent / max(1, len(set([e.date for e in expenses]))), 2),
-            projected_total=round(total_spent * 1.15, 2),
-            is_over_budget=is_over,
+            daily_average_spent=round(daily_average, 2),
+            projected_total=None,
+            is_over_budget=is_over_budget,
             status_alert=status_alert,
-            categories=categories_breakdown,
-            money_saving_suggestions=tips
+            categories=categories,
+            money_saving_suggestions=suggestions,
         )

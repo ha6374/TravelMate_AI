@@ -1,190 +1,300 @@
 import json
-from typing import Dict, Any, List
 from datetime import datetime, timedelta
+from typing import Dict, Any
+
 from app.ai.gemini_client import gemini_client
 from app.schemas.trip import TripPlanGenerateRequest
 
+
 class TravelPlanningService:
     """
-    Module 1: AI Trip Planner Service
-    Handles personalized itineraries, day-wise scheduling, budget-based planning,
-    party types (solo, group, family), duration recommendations, and AI modifications.
+    Generates date-aware AI itineraries.
+    Unverified places, coordinates and prices are never presented as verified.
     """
+
+    @staticmethod
+    def _validate_dates(start_date: str, end_date: str) -> int:
+        try:
+            start = datetime.strptime(start_date, "%Y-%m-%d").date()
+            end = datetime.strptime(end_date, "%Y-%m-%d").date()
+        except (TypeError, ValueError):
+            raise ValueError("Dates must use YYYY-MM-DD format")
+
+        if end < start:
+            raise ValueError("End date cannot be before start date")
+
+        days = (end - start).days + 1
+        if days > 30:
+            raise ValueError("A single itinerary cannot exceed 30 days")
+
+        return days
+
+    @staticmethod
+    def _validate_itinerary(
+        result: Dict[str, Any],
+        req: TripPlanGenerateRequest,
+        days_count: int
+    ) -> Dict[str, Any]:
+        if not isinstance(result, dict):
+            raise RuntimeError("AI returned an invalid itinerary")
+
+        days = result.get("days")
+        if not isinstance(days, list) or len(days) != days_count:
+            raise RuntimeError("AI itinerary does not match the requested trip duration")
+
+        expected_start = datetime.strptime(req.start_date, "%Y-%m-%d").date()
+
+        for index, day in enumerate(days):
+            if not isinstance(day, dict):
+                raise RuntimeError("AI returned an invalid itinerary day")
+
+            expected_date = (expected_start + timedelta(days=index)).isoformat()
+
+            day["day_number"] = index + 1
+            day["date"] = expected_date
+
+            activities = day.get("activities", [])
+            if not isinstance(activities, list):
+                raise RuntimeError("AI returned invalid activities")
+
+            for activity in activities:
+                if not isinstance(activity, dict):
+                    raise RuntimeError("AI returned an invalid activity")
+
+                title = activity.get("title")
+                if not isinstance(title, str) or not title.strip():
+                    raise RuntimeError("Every generated activity must have a valid title.")
+
+                activity["title"] = title.strip()
+
+                # AI suggestions are not verified Google Places records.
+                activity["latitude"] = None
+                activity["longitude"] = None
+                activity["location_verified"] = False
+                activity["location_source"] = None
+
+                # LLM-generated prices are not live provider quotes.
+                activity["estimated_cost"] = None
+                activity["price_source"] = None
+                activity["price_is_live"] = False
+
+        result["destination"] = req.destination.strip()
+        result["budget"] = req.budget
+        result["budget_currency"] = req.budget_currency
+        result["party_type"] = req.party_type
+        result["group_size"] = req.group_size
+        result["notes"] = req.notes
+        result["recommended_duration_days"] = days_count
+        result["estimated_total_cost"] = None
+        result["cost_note"] = (
+            "Live prices have not been verified. Activity and trip costs "
+            "will be available only when supported pricing sources provide them."
+        )
+        result["location_note"] = (
+            "AI-suggested places are not yet verified against Google Places. "
+            "Coordinates are intentionally unavailable until verification."
+        )
+
+        return result
+
     @staticmethod
     def generate_itinerary(req: TripPlanGenerateRequest) -> Dict[str, Any]:
-        # Calculate number of days
-        try:
-            d1 = datetime.strptime(req.start_date, "%Y-%m-%d")
-            d2 = datetime.strptime(req.end_date, "%Y-%m-%d")
-            days_count = max(1, (d2 - d1).days + 1)
-        except Exception:
-            days_count = 3
+        days_count = TravelPlanningService._validate_dates(
+            req.start_date,
+            req.end_date
+        )
 
         prompt = f"""
-Plan a detailed {days_count}-day travel itinerary for {req.destination}.
-Party Type: {req.party_type} (Group Size: {req.group_size})
-Total Budget: {req.budget_currency} {req.budget}
-Interests: {", ".join(req.interests)}
-Dietary Preference: {req.dietary}
-Pace: {req.pace}
-Notes: {req.notes or 'None'}
+Create a practical travel itinerary using the following user requirements.
 
-Return a JSON object with:
+Destination: {req.destination}
+Start date: {req.start_date}
+End date: {req.end_date}
+Number of days: {days_count}
+Party type: {req.party_type}
+Group size: {req.group_size}
+Total budget: {req.budget_currency} {req.budget}
+Interests: {", ".join(req.interests)}
+Dietary preference: {req.dietary}
+Pace: {req.pace}
+Additional notes: {req.notes or "None"}
+
+Return ONLY a valid JSON object with this structure:
+
 {{
-  "title": "{req.destination} Adventure ({days_count} Days)",
+  "title": "Trip title",
   "destination": "{req.destination}",
-  "estimated_total_cost": {req.budget * 0.9},
-  "recommended_duration_days": {days_count},
-  "trip_highlights": ["3-5 highlights"],
-  "smart_tips": ["3 practical tips including local customs and transit"],
+  "trip_highlights": ["highlight"],
+  "smart_tips": ["practical tip"],
   "days": [
     {{
       "day_number": 1,
       "date": "{req.start_date}",
-      "theme": "Arrival & Heritage Exploration",
-      "summary": "Overview of day 1",
+      "theme": "Day theme",
+      "summary": "Day overview",
       "activities": [
         {{
-          "title": "Iconic Landmark Visit",
-          "description": "Engaging description",
+          "title": "Activity title",
+          "description": "Activity details",
           "time_slot": "Morning",
-          "location_name": "Specific place name",
-          "latitude": 28.6139,
-          "longitude": 77.2090,
-          "estimated_cost": 250,
+          "location_name": "Suggested real-world place name",
           "category": "sightseeing",
-          "duration_hours": 2.0
+          "duration_hours": 2
         }}
       ]
     }}
   ]
 }}
-"""
-        system_instruction = "You are TravelMate AI's master travel planner. Provide authentic, culturally rich, realistic itineraries especially across India and global hubs."
-        
-        ai_res = gemini_client.generate_json(prompt, system_instruction)
-        if ai_res and "days" in ai_res and len(ai_res["days"]) > 0:
-            return ai_res
 
-        # Fallback intelligent generator
-        return TravelPlanningService._heuristic_itinerary(req, days_count)
+Rules:
+- Return exactly {days_count} days.
+- Use the exact requested dates in chronological order.
+- Suggest specific places only when reasonably confident they exist.
+- Never invent addresses, coordinates, phone numbers, ratings or opening hours.
+- Do not generate latitude or longitude.
+- Do not invent ticket prices, hotel rates, transport fares or total costs.
+- Do not claim that a place is open, available or booked.
+- Respect the dietary preference and group size.
+- Keep the itinerary realistic for the requested pace and budget.
+- Do not silently change the destination or dates.
+"""
+
+        system_instruction = (
+            "You are TravelMate AI's travel planning assistant. "
+            "Create useful, realistic travel suggestions. Never fabricate "
+            "verified facts, coordinates, prices, bookings or live availability. "
+            "Return valid JSON only."
+        )
+
+        try:
+            ai_result = gemini_client.generate_json(
+                prompt,
+                system_instruction
+            )
+        except Exception as exc:
+            raise RuntimeError(
+                "AI itinerary generation is currently unavailable"
+            ) from exc
+
+        if not ai_result:
+            raise RuntimeError(
+                "AI itinerary generation is unavailable. No fabricated fallback was generated."
+            )
+
+        return TravelPlanningService._validate_itinerary(
+            ai_result,
+            req,
+            days_count
+        )
 
     @staticmethod
-    def modify_itinerary(current_plan: Dict[str, Any], instruction: str) -> Dict[str, Any]:
+    def modify_itinerary(
+        current_plan: Dict[str, Any],
+        instruction: str
+    ) -> Dict[str, Any]:
+        if not isinstance(current_plan, dict):
+            raise ValueError("A valid current itinerary is required")
+
+        if not isinstance(instruction, str) or not instruction.strip():
+            raise ValueError("A valid modification instruction is required")
+
+        original_days = current_plan.get("days")
+        original_destination = current_plan.get("destination")
+
+        if not isinstance(original_destination, str) or not original_destination.strip():
+            raise ValueError("The current itinerary has no valid destination")
+
+        if not isinstance(original_days, list) or not original_days or len(original_days) > 30:
+            raise ValueError("The current itinerary must contain between 1 and 30 days")
+
+        original_dates = []
+
+        try:
+            for day in original_days:
+                if not isinstance(day, dict):
+                    raise ValueError("Invalid itinerary day")
+
+                parsed = datetime.strptime(day.get("date"), "%Y-%m-%d").date()
+                original_dates.append(parsed)
+        except (TypeError, ValueError):
+            raise ValueError("The current itinerary contains invalid dates")
+
+        if any(
+            original_dates[i] != original_dates[0] + timedelta(days=i)
+            for i in range(len(original_dates))
+        ):
+            raise ValueError("The current itinerary dates must be consecutive")
+
         prompt = f"""
-Current Itinerary:
-{json.dumps(current_plan, indent=2)}
+Current itinerary:
+{json.dumps(current_plan, ensure_ascii=False, indent=2)}
 
-User Modification Request:
-"{instruction}"
+User modification:
+{instruction}
 
-Modify the itinerary according to this request while preserving the overall structure and realistic timings.
-Return the complete updated JSON with the exact same schema.
+Return the complete modified itinerary as valid JSON.
+Modify activities and schedule according to the user's request.
+
+Preserve the original destination and exact trip dates.
+Do not add or remove itinerary days.
+Never invent verified coordinates, addresses, prices, ratings,
+opening hours or booking confirmations.
+Keep unverified location coordinates and prices null.
 """
-        system_instruction = "You are TravelMate AI itinerary modifier. Adapt the user's travel plan accurately."
-        updated = gemini_client.generate_json(prompt, system_instruction)
-        if updated and "days" in updated:
-            return updated
 
-        # Heuristic modification: append note and adjust summary
-        modified = dict(current_plan)
-        if "smart_tips" not in modified:
-            modified["smart_tips"] = []
-        modified["smart_tips"].append(f"AI Update Applied: {instruction}")
-        return modified
+        try:
+            updated = gemini_client.generate_json(
+                prompt,
+                "You are a careful travel itinerary editor. Return valid JSON only."
+            )
+        except Exception as exc:
+            raise RuntimeError("AI itinerary modification is unavailable") from exc
 
-    @staticmethod
-    def _heuristic_itinerary(req: TripPlanGenerateRequest, days_count: int) -> Dict[str, Any]:
-        dest = req.destination.strip().title()
-        daily_budget = req.budget / days_count
+        if not isinstance(updated, dict):
+            raise RuntimeError("AI returned an invalid modified itinerary")
 
-        base_lat, base_lng = 28.6139, 77.2090  # Default Delhi coords
-        if "jaipur" in dest.lower():
-            base_lat, base_lng = 26.9124, 75.7873
-        elif "goa" in dest.lower():
-            base_lat, base_lng = 15.2993, 74.1240
-        elif "mumbai" in dest.lower():
-            base_lat, base_lng = 19.0760, 72.8777
-        elif "varanasi" in dest.lower():
-            base_lat, base_lng = 25.3176, 82.9739
-        elif "kerala" in dest.lower() or "kochi" in dest.lower():
-            base_lat, base_lng = 9.9312, 76.2673
-        elif "bengaluru" in dest.lower() or "bangalore" in dest.lower():
-            base_lat, base_lng = 12.9716, 77.5946
+        days = updated.get("days")
 
-        days_list = []
-        themes = [
-            ("Arrival & Cultural Immersion", "Get settled, explore local bazaars, and sample signature street delicacies."),
-            ("Historic Marvels & Iconic Sights", "Full day discovering majestic architecture, museums, and guided heritage trails."),
-            ("Nature, Scenic Views & Sunset", "Panoramic viewpoints, peaceful lakeside or gardens, and evening sunset photography."),
-            ("Culinary Deep-Dive & Artisan Souvenirs", "Handicraft emporiums, cooking demonstration or curated café hop."),
-            ("Off-the-Beaten-Path & Leisure", "Quiet temples, local neighborhood walk, and relaxing retreat before departure.")
-        ]
+        if not isinstance(days, list) or len(days) != len(original_dates):
+            raise RuntimeError("Modified itinerary must preserve the original number of days")
 
-        for i in range(days_count):
-            day_num = i + 1
-            theme_idx = i % len(themes)
-            theme_title, theme_summary = themes[theme_idx]
+        for index, day in enumerate(days):
+            if not isinstance(day, dict):
+                raise RuntimeError("AI returned an invalid itinerary day")
 
-            activities = [
-                {
-                    "title": f"Morning: {dest} Heritage Walk & Breakfast",
-                    "description": f"Start the morning early with authentic local breakfast followed by a walking tour around {dest}'s historic core.",
-                    "time_slot": "Morning (08:30 AM)",
-                    "location_name": f"{dest} Old Town Center",
-                    "latitude": round(base_lat + 0.005 * i, 4),
-                    "longitude": round(base_lng + 0.005 * i, 4),
-                    "estimated_cost": round(daily_budget * 0.15, 2),
-                    "category": "sightseeing",
-                    "duration_hours": 2.5
-                },
-                {
-                    "title": f"Afternoon: Landmark Visit & {req.dietary.capitalize()} Lunch",
-                    "description": f"Visit the primary architectural monument in {dest}, followed by a relaxing meal catering to {req.dietary} preferences.",
-                    "time_slot": "Afternoon (01:00 PM)",
-                    "location_name": f"{dest} Grand Palace & Gardens",
-                    "latitude": round(base_lat + 0.012 * i, 4),
-                    "longitude": round(base_lng - 0.008 * i, 4),
-                    "estimated_cost": round(daily_budget * 0.25, 2),
-                    "category": "dining",
-                    "duration_hours": 3.0
-                },
-                {
-                    "title": f"Evening: Sunset Point, Crafts Market & Dinner",
-                    "description": f"Catch breathtaking golden hour views, browse local artisanal handicrafts, and enjoy a curated dinner.",
-                    "time_slot": "Evening (05:30 PM)",
-                    "location_name": f"{dest} Promenade & Night Bazaar",
-                    "latitude": round(base_lat - 0.007 * i, 4),
-                    "longitude": round(base_lng + 0.010 * i, 4),
-                    "estimated_cost": round(daily_budget * 0.30, 2),
-                    "category": "relaxation",
-                    "duration_hours": 3.5
-                }
-            ]
+            activities = day.get("activities")
 
-            days_list.append({
-                "day_number": day_num,
-                "date": (datetime.now() + timedelta(days=i)).strftime("%Y-%m-%d"),
-                "theme": theme_title,
-                "summary": theme_summary,
-                "activities": activities
-            })
+            if not isinstance(activities, list):
+                raise RuntimeError("AI returned invalid activities")
 
-        return {
-            "title": f"The Ultimate {dest} Expedition ({days_count} Days)",
-            "destination": dest,
-            "estimated_total_cost": req.budget * 0.85,
-            "recommended_duration_days": days_count,
-            "trip_highlights": [
-                f"Handpicked iconic attractions in {dest}",
-                f"Balanced schedule optimized for {req.party_type} travelers",
-                f"Curated dining matching {req.dietary} dietary choices",
-                "Optimized travel times between sights with zero rushed transit"
-            ],
-            "smart_tips": [
-                "Carry a water bottle and comfortable walking shoes for heritage sites.",
-                "UPI payments are accepted at 95% of merchant stalls; keep Rs 500-1000 cash for entry lockers.",
-                f"Book popular monument tickets online through official portals to skip the ticket booth queues."
-            ],
-            "days": days_list
-        }
+            day["day_number"] = index + 1
+            day["date"] = original_dates[index].isoformat()
+
+            for activity in activities:
+                if not isinstance(activity, dict):
+                    raise RuntimeError("AI returned an invalid activity")
+
+                title = activity.get("title")
+                if not isinstance(title, str) or not title.strip():
+                    raise RuntimeError("Every activity must have a valid title")
+
+                activity["title"] = title.strip()
+                activity["latitude"] = None
+                activity["longitude"] = None
+                activity["location_verified"] = False
+                activity["location_source"] = None
+                activity["estimated_cost"] = None
+                activity["price_source"] = None
+                activity["price_is_live"] = False
+
+        updated["destination"] = original_destination
+        updated["estimated_total_cost"] = None
+        updated["cost_note"] = (
+            "Live prices have not been verified. No actual booking price is available."
+        )
+        updated["location_note"] = (
+            "AI-suggested places are not verified against Google Places. "
+            "Coordinates are unavailable until verification."
+        )
+
+        return updated

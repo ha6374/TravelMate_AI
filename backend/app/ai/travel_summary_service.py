@@ -1,92 +1,87 @@
-from typing import List, Dict, Any, Optional
+from typing import List
+
 from app.models.trip import Trip
 from app.models.expense import Expense
-from app.schemas.after_travel import PostTripSummaryResponse, VisitedPlaceSummary
-from app.ai.gemini_client import gemini_client
+from app.schemas.after_travel import (
+    PostTripSummaryResponse,
+    VisitedPlaceSummary,
+)
+
 
 class TravelSummaryService:
     """
-    Module 11: After Travel Service
-    Generates compelling AI travelogues, spending breakdowns, memory summaries,
-    and hyper-personalized future trip recommendations based on travel history.
+    Builds an after-travel summary from recorded user data only.
+    No visited places, ratings, stories or recommendations are invented.
     """
+
     @classmethod
     def generate_post_trip_summary(
         cls,
         trip: Trip,
         expenses: List[Expense],
-        photo_count: int = 12,
-        reviews_count: int = 4
+        photo_count: int = 0,
+        reviews_count: int = 0
     ) -> PostTripSummaryResponse:
-        total_spent = sum([e.amount for e in expenses])
-        budget_adherence = (
-            round((total_spent / trip.total_budget * 100), 1)
-            if trip.total_budget > 0
-            else 100.0
+        trip_currency = (trip.budget_currency or "INR").upper()
+
+        comparable_expenses = [
+            expense
+            for expense in expenses
+            if (expense.currency or "INR").upper() == trip_currency
+        ]
+
+        excluded_currency_count = len(expenses) - len(comparable_expenses)
+        total_spent = round(
+            sum(float(expense.amount) for expense in comparable_expenses),
+            2
         )
 
-        visited_places = [
-            VisitedPlaceSummary(
-                name=f"{trip.destination} Historic Core",
-                category="Heritage & Culture",
-                visit_date=trip.start_date,
-                rating_given=5.0,
-                highlights="Majestic architectural corridors, morning golden hour lighting, and immersive local storytelling."
-            ),
-            VisitedPlaceSummary(
-                name=f"{trip.destination} Artisan Market & Cafes",
-                category="Culinary & Shopping",
-                visit_date=trip.end_date,
-                rating_given=4.5,
-                highlights="Authentic regional delicacies, handcrafted memorabilia, and lively ambient music."
-            )
-        ]
+        budget = float(trip.total_budget or 0)
 
-        # Generate AI Travelogue
-        prompt = f"""
-Write a poetic, vivid, 2-paragraph travelogue summary celebrating a {trip.party_type} journey to {trip.destination}.
-Budget spent: {trip.budget_currency} {total_spent} out of {trip.total_budget}.
-Highlights: {visited_places[0].highlights} and {visited_places[1].highlights}.
-"""
-        travelogue = gemini_client.generate_text(prompt)
-        if not travelogue:
+        budget_adherence = (
+            round((total_spent / budget) * 100, 1)
+            if budget > 0 and comparable_expenses and excluded_currency_count == 0
+            else None
+        )
+
+        if not expenses:
             travelogue = (
-                f"Your journey across {trip.destination} captured the essence of thoughtful exploration. "
-                f"From the timeless grandeur of the historic heritage quarters to the savory aromas of bustling evening artisan markets, "
-                f"every chapter delivered unforgettable memories while maintaining disciplined budget adherence at {budget_adherence}% of target."
+                "No trip expenses have been recorded yet. "
+                "Your travel summary will reflect information as you add it."
             )
-
-        future_recs = [
-            {
-                "destination": "Udaipur, Rajasthan",
-                "reason": "Since you loved heritage architecture and relaxing evenings, Udaipur's royal lakeside palaces will be pure enchantment.",
-                "estimated_budget": "Rs 25,000",
-                "ideal_duration": "4 Days"
-            },
-            {
-                "destination": "Munnar & Alleppey, Kerala",
-                "reason": "Complement your cultural journey with tranquil backwaters and lush tea plantations.",
-                "estimated_budget": "Rs 30,000",
-                "ideal_duration": "5 Days"
-            },
-            {
-                "destination": "Varanasi, Uttar Pradesh",
-                "reason": "For an ancient spiritual journey with world-renowned evening aarti ceremonies.",
-                "estimated_budget": "Rs 18,000",
-                "ideal_duration": "3 Days"
-            }
-        ]
+        elif not comparable_expenses:
+            travelogue = (
+                f"Expenses are recorded for this trip, but none use "
+                f"the trip currency ({trip_currency}). "
+                "A reliable spending comparison is not available."
+            )
+        else:
+            travelogue = (
+                f"For your trip to {trip.destination}, "
+                f"{trip_currency} {total_spent:.2f} in matching-currency "
+                "expenses has been recorded. "
+                + (
+                    f"{excluded_currency_count} expense(s) in other currencies "
+                    "are excluded from this total. Budget usage percentage "
+                    "is unavailable because currencies are mixed. "
+                    if excluded_currency_count else ""
+                )
+                + "This summary reflects recorded expenses, not independently "
+                "verified payments or places visited."
+            )
 
         return PostTripSummaryResponse(
             trip_id=trip.id,
             title=trip.title,
             destination=trip.destination,
             dates=f"{trip.start_date} to {trip.end_date}",
-            total_spent=round(total_spent, 2),
+            budget_currency=trip_currency,
+            total_spent=total_spent,
+            excluded_currency_expense_count=excluded_currency_count,
             budget_adherence_percent=budget_adherence,
-            places_visited=visited_places,
+            places_visited=[],
             ai_travelogue=travelogue,
             photo_count=photo_count,
             reviews_count=reviews_count,
-            future_trip_recommendations=future_recs
+            future_trip_recommendations=[]
         )

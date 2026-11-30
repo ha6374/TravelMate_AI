@@ -2,98 +2,147 @@ import os
 import json
 import logging
 import time
-from typing import Optional, Dict, Any, List
+from typing import Optional, Dict, Any
+
+from google import genai
 from app.core.config import settings
 
 logger = logging.getLogger("travelmate.ai")
 
+
 class GeminiClient:
     """
-    Resilient Google Gemini client with structured JSON output,
-    free-tier rate limiting/caching, and intelligent fallback handling.
+    Gemini client using the official google-genai SDK.
+    Supports JSON generation, text generation and caching.
     """
+
     def __init__(self):
         self.api_key = settings.GEMINI_API_KEY or os.getenv("GEMINI_API_KEY", "")
         self.client = None
-        self.model_name = "gemini-1.5-flash"
+        self.model_name = "gemini-3.5-flash-lite"
         self._cache: Dict[str, Dict[str, Any]] = {}
-        self._cache_ttl = 3600  # 1 hour cache to preserve free quota
-        
+        self._cache_ttl = 3600
+
         if self.api_key:
-            try:
-                import google.generativeai as genai
-                genai.configure(api_key=self.api_key)
-                self.client = genai.GenerativeModel(self.model_name)
-                logger.info(f"Initialized Google Gemini API with model: {self.model_name}")
-            except Exception as e:
-                logger.warning(f"Could not initialize Google Gemini API: {e}. Fallback enabled.")
-                self.client = None
+            self._initialize_client()
         else:
-            logger.info("No GEMINI_API_KEY detected in environment. Operating in intelligent local heuristic mode.")
+            logger.warning("Gemini API key missing. AI generation is unavailable.")
+
+    def _initialize_client(self):
+        try:
+            self.client = genai.Client(api_key=self.api_key)
+            logger.info(
+                "Initialized Gemini using google-genai SDK with model %s",
+                self.model_name
+            )
+        except Exception as e:
+            logger.error("Gemini initialization failed: %s", e)
+            self.client = None
 
     def update_api_key(self, key: str):
-        self.api_key = key
-        if key:
-            try:
-                import google.generativeai as genai
-                genai.configure(api_key=key)
-                self.client = genai.GenerativeModel(self.model_name)
-                logger.info("Updated Google Gemini API Key successfully.")
-            except Exception as e:
-                logger.error(f"Failed to configure Gemini with new key: {e}")
+        self.api_key = key.strip() if key else ""
+        self.client = None
 
-    def generate_json(self, prompt: str, system_instruction: Optional[str] = None) -> Optional[Dict[str, Any]]:
-        # Check cache
+        if self.api_key:
+            self._initialize_client()
+
+    def _generate_content(self, prompt: str):
+        if not self.client:
+            return None
+
+        try:
+            return self.client.models.generate_content(
+                model=self.model_name,
+                contents=prompt
+            )
+        except Exception as e:
+            logger.warning("Gemini API request failed: %s", e)
+            return None
+
+    def generate_json(
+        self,
+        prompt: str,
+        system_instruction: Optional[str] = None
+    ) -> Optional[Dict[str, Any]]:
+
         cache_key = f"json:{hash(prompt)}"
         now = time.time()
+
         if cache_key in self._cache:
             entry = self._cache[cache_key]
             if now - entry["timestamp"] < self._cache_ttl:
                 return entry["data"]
 
-        if not self.client:
+        full_prompt = (
+            f"{system_instruction}\n\n"
+            if system_instruction else ""
+        )
+
+        full_prompt += (
+            "Respond ONLY in valid RFC-8259 JSON format. "
+            "Do not use markdown fences.\n\n"
+            f"Prompt:\n{prompt}"
+        )
+
+        response = self._generate_content(full_prompt)
+
+        if not response or not response.text:
             return None
 
-        full_prompt = f"{system_instruction}\n\nRespond ONLY in valid RFC-8259 JSON format without backticks or markdown fences.\n\nUser Prompt:\n{prompt}" if system_instruction else f"Respond ONLY in valid RFC-8259 JSON format without backticks or markdown fences.\n\nPrompt:\n{prompt}"
-
         try:
-            response = self.client.generate_content(full_prompt)
             text = response.text.strip()
-            # Clean markdown codeblocks if model wrapped in ```json ... ```
+
             if text.startswith("```json"):
                 text = text[7:]
-            if text.startswith("```"):
+
+            elif text.startswith("```"):
                 text = text[3:]
+
             if text.endswith("```"):
                 text = text[:-3]
-            text = text.strip()
-            
-            data = json.loads(text)
-            self._cache[cache_key] = {"timestamp": now, "data": data}
+
+            data = json.loads(text.strip())
+
+            self._cache[cache_key] = {
+                "timestamp": now,
+                "data": data
+            }
+
             return data
+
         except Exception as e:
-            logger.warning(f"Gemini API call failed: {e}. Falling back to structured heuristic.")
+            logger.warning("Gemini JSON parsing failed: %s", e)
             return None
 
-    def generate_text(self, prompt: str, context: Optional[str] = None) -> Optional[str]:
+    def generate_text(
+        self,
+        prompt: str,
+        context: Optional[str] = None
+    ) -> Optional[str]:
+
         cache_key = f"text:{hash(prompt + str(context))}"
         now = time.time()
+
         if cache_key in self._cache:
             entry = self._cache[cache_key]
             if now - entry["timestamp"] < self._cache_ttl:
                 return entry["data"]
 
-        if not self.client:
+        full_prompt = f"{context}\n\n{prompt}" if context else prompt
+
+        response = self._generate_content(full_prompt)
+
+        if not response or not response.text:
             return None
 
-        try:
-            full_prompt = f"{context}\n\n{prompt}" if context else prompt
-            response = self.client.generate_content(full_prompt)
-            data = response.text.strip()
-            self._cache[cache_key] = {"timestamp": now, "data": data}
-            return data
-        except Exception as e:
-            logger.warning(f"Gemini text generation failed: {e}. Using intelligent fallback.")
-            return None
+        result = response.text.strip()
+
+        self._cache[cache_key] = {
+            "timestamp": now,
+            "data": result
+        }
+
+        return result
+
 
 gemini_client = GeminiClient()
