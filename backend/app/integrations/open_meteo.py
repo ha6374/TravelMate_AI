@@ -98,8 +98,17 @@ class OpenMeteoService:
 
             selected = candidates[0]
 
-            if not selected.get("latitude") or not selected.get("longitude"):
+            latitude = selected.get("latitude")
+            longitude = selected.get("longitude")
+
+            if latitude is None or longitude is None:
                 raise ValueError("Geocoding returned invalid coordinates.")
+
+            latitude = float(latitude)
+            longitude = float(longitude)
+
+            if not (-90 <= latitude <= 90 and -180 <= longitude <= 180):
+                raise ValueError("Geocoding returned out-of-range coordinates.")
 
             country = selected.get("country", "")
             admin = selected.get("admin1", "")
@@ -114,8 +123,8 @@ class OpenMeteoService:
                 label_parts.append(country)
 
             return (
-                float(selected["latitude"]),
-                float(selected["longitude"]),
+                latitude,
+                longitude,
                 ", ".join(label_parts),
             )
 
@@ -235,12 +244,12 @@ class OpenMeteoService:
                         precipitation_probability=(
                             int(probabilities[i])
                             if i < len(probabilities) and probabilities[i] is not None
-                            else 0
+                            else None
                         ),
                         rain_sum_mm=(
                             round(float(rain_sums[i]), 1)
                             if i < len(rain_sums) and rain_sums[i] is not None
-                            else 0.0
+                            else None
                         ),
                         weather_description=WMO_WEATHER_CODES.get(
                             day_code, "Unknown conditions"

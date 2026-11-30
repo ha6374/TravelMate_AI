@@ -88,6 +88,23 @@ export interface ChatMessage {
     category?: string;
     places_suggestions?: any[];
     emergency_contacts?: any[];
+    intent?: string;
+    sources?: Array<{ title: string; url: string; provider?: string }>;
+    places?: Array<{
+      name: string;
+      category?: string;
+      address?: string | null;
+      latitude?: number;
+      longitude?: number;
+      source?: string;
+      source_url?: string;
+      verified?: boolean;
+      website?: string | null;
+      opening_hours?: string | null;
+    }>;
+    weather?: any;
+    limitations?: string[];
+    research_provider?: string[];
   };
   created_at?: string;
 }
@@ -148,8 +165,8 @@ export interface DailyForecast {
   day_name: string;
   temp_max_c: number;
   temp_min_c: number;
-  precipitation_probability: number;
-  rain_sum_mm: number;
+  precipitation_probability: number | null;
+  rain_sum_mm: number | null;
   weather_description: string;
   icon_code: string;
 }

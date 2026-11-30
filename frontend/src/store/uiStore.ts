@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { reverseGeocode } from '../services/geocoding';
 
 export interface ToastItem {
   id: string;
@@ -50,6 +51,7 @@ interface UIState {
   theme: ThemeMode;
   resolvedTheme: ResolvedTheme;
   currentLocation: { latitude: number; longitude: number } | null;
+  currentLocationAddress: string | null;
   locationPermissionGranted: boolean;
   isSettingsOpen: boolean;
   isSOSModalOpen: boolean;
@@ -87,6 +89,7 @@ export const useUIStore = create<UIState>((set, get) => {
     theme: initialTheme,
     resolvedTheme: initialResolved,
     currentLocation: null,
+    currentLocationAddress: null,
     locationPermissionGranted: false,
     isSettingsOpen: false,
     isSOSModalOpen: false,
@@ -105,7 +108,42 @@ export const useUIStore = create<UIState>((set, get) => {
       set({ theme, resolvedTheme: nextResolved });
     },
 
-    setCurrentLocation: (coords) => set({ currentLocation: coords }),
+    setCurrentLocation: (coords) => {
+      const previous = get().currentLocation;
+      const previousAddress = get().currentLocationAddress;
+      const toRadians = (value: number) => (value * Math.PI) / 180;
+      let distance = Infinity;
+
+      if (previous) {
+        const dLat = toRadians(coords.latitude - previous.latitude);
+        const dLng = toRadians(coords.longitude - previous.longitude);
+        const a =
+          Math.sin(dLat / 2) ** 2 +
+          Math.cos(toRadians(previous.latitude)) *
+          Math.cos(toRadians(coords.latitude)) *
+          Math.sin(dLng / 2) ** 2;
+        distance = 6371000 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+      }
+
+      set({
+        currentLocation: coords,
+        currentLocationAddress: distance < 150 ? previousAddress : null,
+      });
+
+      if (distance >= 150 || !previousAddress) {
+        reverseGeocode(coords.latitude, coords.longitude).then((address) => {
+          const latest = get().currentLocation;
+          if (
+            latest &&
+            latest.latitude === coords.latitude &&
+            latest.longitude === coords.longitude &&
+            address
+          ) {
+            set({ currentLocationAddress: address });
+          }
+        });
+      }
+    },
     setLocationPermissionGranted: (granted) => set({ locationPermissionGranted: granted }),
     openSettings: () => set({ isSettingsOpen: true }),
     closeSettings: () => set({ isSettingsOpen: false }),

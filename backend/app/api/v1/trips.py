@@ -23,7 +23,7 @@ from app.ai.destination_recommendation_service import DestinationRecommendationS
 router = APIRouter(prefix="/trips", tags=["Trips & Itineraries"])
 
 @router.post("/generate", response_model=Dict[str, Any])
-def generate_ai_itinerary(
+async def generate_ai_itinerary(
     req: TripPlanGenerateRequest,
     user: User = Depends(get_current_user)
 ):
@@ -32,7 +32,7 @@ def generate_ai_itinerary(
     taking budget, duration, party composition, and interests into account.
     """
     try:
-        return TravelPlanningService.generate_itinerary(req)
+        return await TravelPlanningService.generate_itinerary(req)
     except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
@@ -45,7 +45,7 @@ def generate_ai_itinerary(
         )
 
 @router.post("/modify", response_model=Dict[str, Any])
-def modify_ai_itinerary(
+async def modify_ai_itinerary(
     mod_req: TripModifyRequest,
     user: User = Depends(get_current_user)
 ):
@@ -53,7 +53,7 @@ def modify_ai_itinerary(
     Module 1: Modifies an existing itinerary in place using natural language instructions.
     """
     try:
-        return TravelPlanningService.modify_itinerary(
+        return await TravelPlanningService.modify_itinerary(
             mod_req.current_plan,
             mod_req.instruction
         )

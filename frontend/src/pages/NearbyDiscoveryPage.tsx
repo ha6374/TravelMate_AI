@@ -23,7 +23,7 @@ import { MapViewer, MarkerPoint } from '../components/common/MapViewer';
 import { useUIStore } from '../store/uiStore';
 
 export const NearbyDiscoveryPage: React.FC = () => {
-  const { currentLocation, setCurrentLocation, setLocationPermissionGranted, addToast } = useUIStore();
+  const { currentLocation, currentLocationAddress, setCurrentLocation, setLocationPermissionGranted, addToast } = useUIStore();
   const [selectedCategory, setSelectedCategory] = useState('veg_restaurant');
   const [minRating, setMinRating] = useState<number>(4.0);
   const [distanceRadius, setDistanceRadius] = useState<number>(5000);
@@ -217,7 +217,7 @@ export const NearbyDiscoveryPage: React.FC = () => {
           </p>
           <p className="text-xs text-brand-muted dark:text-dark-muted">
             {currentLocation
-              ? 'Nearby searches use your current device coordinates.'
+              ? currentLocationAddress || 'Finding your current address…'
               : 'No default city is used. Allow location access to begin searching.'}
           </p>
         </div>

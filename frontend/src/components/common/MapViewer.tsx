@@ -38,7 +38,7 @@ export const MapViewer: React.FC<MapViewerProps> = ({
   const mapRef = useRef<HTMLDivElement>(null);
   const [googleMapsLoaded, setGoogleMapsLoaded] = useState(false);
   const [googleMapsError, setGoogleMapsError] = useState(false);
-  const { openSettings } = useUIStore();
+  const { openSettings, currentLocation, currentLocationAddress } = useUIStore();
   const { user, isAuthenticated } = useAuthStore();
   const isAdmin = Boolean(isAuthenticated && user?.role?.toLowerCase() === 'admin');
   const selectedMarker = markers.find(
@@ -270,7 +270,11 @@ export const MapViewer: React.FC<MapViewerProps> = ({
           {/* Coordinate Status Footnote */}
           <div className="relative z-10 flex flex-wrap items-center justify-between gap-2 text-[11px] text-brand-muted dark:text-dark-muted bg-brand-surface/90 dark:bg-dark-card/90 border border-brand-border dark:border-dark-border px-3 py-1.5 rounded-lg shrink-0">
             <span>
-              GPS: {center.latitude.toFixed(4)}, {center.longitude.toFixed(4)}
+              {currentLocation &&
+              Math.abs(center.latitude - currentLocation.latitude) < 0.0001 &&
+              Math.abs(center.longitude - currentLocation.longitude) < 0.0001
+                ? currentLocationAddress || 'Finding location address…'
+                : `Map center: ${center.latitude.toFixed(4)}, ${center.longitude.toFixed(4)}`}
             </span>
             <span>{markers.length} POIs plotted</span>
           </div>

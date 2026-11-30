@@ -4,7 +4,7 @@ import { MapViewer, MarkerPoint } from '../components/common/MapViewer';
 import { useUIStore } from '../store/uiStore';
 
 export const LiveTravelPage: React.FC = () => {
-  const { currentLocation, setCurrentLocation, addToast } = useUIStore();
+  const { currentLocation, currentLocationAddress, setCurrentLocation, addToast } = useUIStore();
   const [isTracking, setIsTracking] = useState(false);
   const [locationError, setLocationError] = useState<string | null>(null);
 
@@ -157,18 +157,12 @@ export const LiveTravelPage: React.FC = () => {
 
             {currentLocation ? (
               <div className="space-y-2 text-sm">
-                <p className="text-brand-muted dark:text-dark-muted">
-                  Latitude
+                <p className="text-brand-muted dark:text-dark-muted">Current address</p>
+                <p className="font-semibold text-brand-text dark:text-dark-text">
+                  {currentLocationAddress || 'Finding your address…'}
                 </p>
-                <p className="font-semibold text-brand-text dark:text-dark-text break-all">
-                  {currentLocation.latitude.toFixed(6)}
-                </p>
-
-                <p className="text-brand-muted dark:text-dark-muted">
-                  Longitude
-                </p>
-                <p className="font-semibold text-brand-text dark:text-dark-text break-all">
-                  {currentLocation.longitude.toFixed(6)}
+                <p className="text-[11px] text-brand-muted dark:text-dark-muted break-all">
+                  GPS: {currentLocation.latitude.toFixed(5)}, {currentLocation.longitude.toFixed(5)}
                 </p>
               </div>
             ) : (

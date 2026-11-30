@@ -2,16 +2,11 @@ import json
 from datetime import datetime, timedelta
 from typing import Dict, Any
 
-from app.ai.gemini_client import gemini_client
+from app.ai.travel_research_service import TravelResearchService
 from app.schemas.trip import TripPlanGenerateRequest
 
 
 class TravelPlanningService:
-    """
-    Generates date-aware AI itineraries.
-    Unverified places, coordinates and prices are never presented as verified.
-    """
-
     @staticmethod
     def _validate_dates(start_date: str, end_date: str) -> int:
         try:
@@ -26,15 +21,46 @@ class TravelPlanningService:
         days = (end - start).days + 1
         if days > 30:
             raise ValueError("A single itinerary cannot exceed 30 days")
-
         return days
 
     @staticmethod
-    def _validate_itinerary(
-        result: Dict[str, Any],
-        req: TripPlanGenerateRequest,
-        days_count: int
-    ) -> Dict[str, Any]:
+    def _attach_verified_places(result, research):
+        places = research.get("places", [])
+        for day in result.get("days", []):
+            for activity in day.get("activities", []):
+                match = TravelResearchService.match_place(
+                    activity.get("location_name"), places
+                )
+                if match:
+                    activity.update({
+                        "location_name": match["name"],
+                        "latitude": match["latitude"],
+                        "longitude": match["longitude"],
+                        "location_verified": True,
+                        "location_source": match["source"],
+                        "location_source_url": match["source_url"],
+                        "location_address": match.get("address"),
+                        "opening_hours": match.get("opening_hours"),
+                        "website": match.get("website"),
+                        "osm_id": match.get("osm_id"),
+                    })
+                else:
+                    activity["latitude"] = None
+                    activity["longitude"] = None
+                    activity["location_verified"] = False
+                    activity["location_source"] = None
+                    activity["location_source_url"] = None
+                    activity["location_address"] = None
+                    activity["opening_hours"] = None
+                    activity["website"] = None
+
+                # No live admission, hotel or activity prices are available.
+                activity["estimated_cost"] = None
+                activity["price_source"] = None
+                activity["price_is_live"] = False
+
+    @staticmethod
+    def _finalize(result, req, days_count, research):
         if not isinstance(result, dict):
             raise RuntimeError("AI returned an invalid itinerary")
 
@@ -48,253 +74,254 @@ class TravelPlanningService:
             if not isinstance(day, dict):
                 raise RuntimeError("AI returned an invalid itinerary day")
 
-            expected_date = (expected_start + timedelta(days=index)).isoformat()
-
             day["day_number"] = index + 1
-            day["date"] = expected_date
+            day["date"] = (expected_start + timedelta(days=index)).isoformat()
 
-            activities = day.get("activities", [])
-            if not isinstance(activities, list):
+            if not isinstance(day.get("activities"), list):
                 raise RuntimeError("AI returned invalid activities")
 
-            for activity in activities:
+            for activity in day["activities"]:
                 if not isinstance(activity, dict):
                     raise RuntimeError("AI returned an invalid activity")
-
                 title = activity.get("title")
                 if not isinstance(title, str) or not title.strip():
-                    raise RuntimeError("Every generated activity must have a valid title.")
-
+                    raise RuntimeError("Every activity must have a valid title")
                 activity["title"] = title.strip()
 
-                # AI suggestions are not verified Google Places records.
-                activity["latitude"] = None
-                activity["longitude"] = None
-                activity["location_verified"] = False
-                activity["location_source"] = None
+        TravelPlanningService._attach_verified_places(result, research)
 
-                # LLM-generated prices are not live provider quotes.
-                activity["estimated_cost"] = None
-                activity["price_source"] = None
-                activity["price_is_live"] = False
-
-        result["destination"] = req.destination.strip()
-        result["budget"] = req.budget
-        result["budget_currency"] = req.budget_currency
-        result["party_type"] = req.party_type
-        result["group_size"] = req.group_size
-        result["notes"] = req.notes
-        result["recommended_duration_days"] = days_count
-        result["estimated_total_cost"] = None
-        result["cost_note"] = (
-            "Live prices have not been verified. Activity and trip costs "
-            "will be available only when supported pricing sources provide them."
-        )
-        result["location_note"] = (
-            "AI-suggested places are not yet verified against Google Places. "
-            "Coordinates are intentionally unavailable until verification."
-        )
-
+        result.update({
+            "destination": req.destination.strip(),
+            "resolved_destination": research.get("resolved_destination"),
+            "budget": req.budget,
+            "budget_currency": req.budget_currency,
+            "party_type": req.party_type,
+            "group_size": req.group_size,
+            "notes": req.notes,
+            "recommended_duration_days": days_count,
+            "estimated_total_cost": None,
+            "cost_note": (
+                "Actual hotel, ticket, food and transport prices have not been "
+                "verified. Your entered budget is a spending limit, not a price quote."
+            ),
+            "location_note": (
+                "A place is marked verified only when it matches an OpenStreetMap "
+                "record. Other suggestions have no verified coordinates."
+            ),
+            "research_sources": research.get("sources", []),
+            "research_limitations": research.get("limitations", []),
+            "weather": research.get("weather"),
+            "research_places_count": len(research.get("places", [])),
+            "route_provider": "OSRM / OpenStreetMap",
+        })
         return result
 
     @staticmethod
-    def generate_itinerary(req: TripPlanGenerateRequest) -> Dict[str, Any]:
-        days_count = TravelPlanningService._validate_dates(
-            req.start_date,
-            req.end_date
+    async def _attach_route_estimates(result):
+        estimates = []
+        for day in result.get("days", []):
+            verified = [
+                activity for activity in day.get("activities", [])
+                if activity.get("location_verified")
+                and activity.get("latitude") is not None
+                and activity.get("longitude") is not None
+            ]
+            for origin, destination in zip(verified, verified[1:]):
+                if len(estimates) >= 3:
+                    break
+                route = await TravelResearchService.route_between(
+                    {
+                        "latitude": origin["latitude"],
+                        "longitude": origin["longitude"],
+                    },
+                    {
+                        "latitude": destination["latitude"],
+                        "longitude": destination["longitude"],
+                    },
+                )
+                if route:
+                    estimates.append({
+                        "day_number": day.get("day_number"),
+                        "from": origin.get("location_name"),
+                        "to": destination.get("location_name"),
+                        **route,
+                    })
+            if len(estimates) >= 3:
+                break
+
+        result["route_estimates"] = estimates
+        result["route_note"] = (
+            "Driving estimates from OSRM. They do not include live traffic "
+            "and may differ from actual travel conditions."
         )
+        return result
+
+    @staticmethod
+    async def generate_itinerary(req: TripPlanGenerateRequest) -> Dict[str, Any]:
+        days_count = TravelPlanningService._validate_dates(
+            req.start_date, req.end_date
+        )
+
+        research = await TravelResearchService.research_destination(req.destination)
+        places = research.get("places", [])
+
+        if not research.get("coordinates"):
+            raise RuntimeError(
+                "Could not identify this destination using the free location provider. "
+                "Please enter a more specific city or destination."
+            )
 
         prompt = f"""
-Create a practical travel itinerary using the following user requirements.
+Create a practical, personalized {days_count}-day travel itinerary.
 
-Destination: {req.destination}
-Start date: {req.start_date}
-End date: {req.end_date}
-Number of days: {days_count}
-Party type: {req.party_type}
-Group size: {req.group_size}
-Total budget: {req.budget_currency} {req.budget}
+USER REQUIREMENTS
+Destination: {research.get('resolved_destination', req.destination)}
+Dates: {req.start_date} to {req.end_date}
+Party: {req.party_type}, {req.group_size} travellers
+Budget: {req.budget_currency} {req.budget}
 Interests: {", ".join(req.interests)}
-Dietary preference: {req.dietary}
+Diet: {req.dietary}
 Pace: {req.pace}
-Additional notes: {req.notes or "None"}
+Notes: {req.notes or "None"}
 
-Return ONLY a valid JSON object with this structure:
+RESEARCHED PLACE RECORDS (use exact names where possible):
+{json.dumps(places[:100], ensure_ascii=False)}
 
+LIVE WEATHER DATA:
+{json.dumps(research.get("weather"), ensure_ascii=False)}
+
+Return valid JSON only:
 {{
-  "title": "Trip title",
-  "destination": "{req.destination}",
-  "trip_highlights": ["highlight"],
-  "smart_tips": ["practical tip"],
-  "days": [
-    {{
-      "day_number": 1,
-      "date": "{req.start_date}",
-      "theme": "Day theme",
-      "summary": "Day overview",
-      "activities": [
-        {{
-          "title": "Activity title",
-          "description": "Activity details",
-          "time_slot": "Morning",
-          "location_name": "Suggested real-world place name",
-          "category": "sightseeing",
-          "duration_hours": 2
-        }}
-      ]
-    }}
-  ]
+"title": "Trip title",
+"trip_highlights": ["highlight"],
+"smart_tips": ["tip"],
+"days": [
+{{
+"theme": "Theme",
+"summary": "Overview",
+"activities": [
+{{
+"title": "Activity title",
+"description": "Useful details",
+"time_slot": "Morning",
+"location_name": "Exact researched place name",
+"category": "sightseeing",
+"duration_hours": 2
+}}
+]
+}}
+]
 }}
 
-Rules:
+RULES:
 - Return exactly {days_count} days.
-- Use the exact requested dates in chronological order.
-- Suggest specific places only when reasonably confident they exist.
-- Never invent addresses, coordinates, phone numbers, ratings or opening hours.
-- Do not generate latitude or longitude.
-- Do not invent ticket prices, hotel rates, transport fares or total costs.
-- Do not claim that a place is open, available or booked.
-- Respect the dietary preference and group size.
-- Keep the itinerary realistic for the requested pace and budget.
-- Do not silently change the destination or dates.
+- Use only the supplied researched place names for specific real-world venues.
+- Do not invent attractions, restaurants, hotels, addresses or coordinates.
+- You may include general area/rest periods, but identify them as general suggestions.
+- Respect the traveller count, dietary preference, interests and pace.
+- Arrange nearby places sensibly; avoid unrealistic travel schedules.
+- Never invent ticket prices, hotel prices, fares, ratings, opening hours or availability.
+- Never claim that anything is booked or confirmed.
+- Use weather data only when it applies to the requested dates.
+- Do not change destination or dates.
 """
 
-        system_instruction = (
-            "You are TravelMate AI's travel planning assistant. "
-            "Create useful, realistic travel suggestions. Never fabricate "
-            "verified facts, coordinates, prices, bookings or live availability. "
-            "Return valid JSON only."
+        ai_result = await TravelResearchService.generate_json(
+            prompt,
+            "You are a careful travel research and itinerary assistant. "
+            "Use supplied research records, never fabricate facts, and return valid JSON only."
         )
-
-        try:
-            ai_result = gemini_client.generate_json(
-                prompt,
-                system_instruction
-            )
-        except Exception as exc:
-            raise RuntimeError(
-                "AI itinerary generation is currently unavailable"
-            ) from exc
 
         if not ai_result:
             raise RuntimeError(
-                "AI itinerary generation is unavailable. No fabricated fallback was generated."
+                "Gemini AI is unavailable or its free-tier quota has been reached."
             )
 
-        return TravelPlanningService._validate_itinerary(
-            ai_result,
-            req,
-            days_count
+        result = TravelPlanningService._finalize(
+            ai_result, req, days_count, research
         )
+        return await TravelPlanningService._attach_route_estimates(result)
 
     @staticmethod
-    def modify_itinerary(
-        current_plan: Dict[str, Any],
-        instruction: str
+    async def modify_itinerary(
+        current_plan: Dict[str, Any], instruction: str
     ) -> Dict[str, Any]:
         if not isinstance(current_plan, dict):
             raise ValueError("A valid current itinerary is required")
-
         if not isinstance(instruction, str) or not instruction.strip():
             raise ValueError("A valid modification instruction is required")
 
+        destination = current_plan.get("destination")
         original_days = current_plan.get("days")
-        original_destination = current_plan.get("destination")
 
-        if not isinstance(original_destination, str) or not original_destination.strip():
+        if not isinstance(destination, str) or not destination.strip():
             raise ValueError("The current itinerary has no valid destination")
-
         if not isinstance(original_days, list) or not original_days or len(original_days) > 30:
             raise ValueError("The current itinerary must contain between 1 and 30 days")
 
-        original_dates = []
-
+        dates = []
         try:
             for day in original_days:
-                if not isinstance(day, dict):
-                    raise ValueError("Invalid itinerary day")
-
-                parsed = datetime.strptime(day.get("date"), "%Y-%m-%d").date()
-                original_dates.append(parsed)
-        except (TypeError, ValueError):
+                dates.append(datetime.strptime(day.get("date"), "%Y-%m-%d").date())
+        except (TypeError, ValueError, AttributeError):
             raise ValueError("The current itinerary contains invalid dates")
 
-        if any(
-            original_dates[i] != original_dates[0] + timedelta(days=i)
-            for i in range(len(original_dates))
-        ):
+        if any(dates[i] != dates[0] + timedelta(days=i) for i in range(len(dates))):
             raise ValueError("The current itinerary dates must be consecutive")
 
+        research = await TravelResearchService.research_destination(destination)
         prompt = f"""
 Current itinerary:
-{json.dumps(current_plan, ensure_ascii=False, indent=2)}
+{json.dumps(current_plan, ensure_ascii=False)}
+
+Available researched places:
+{json.dumps(research.get("places", [])[:100], ensure_ascii=False)}
+
+Current weather:
+{json.dumps(research.get("weather"), ensure_ascii=False)}
 
 User modification:
 {instruction}
 
-Return the complete modified itinerary as valid JSON.
-Modify activities and schedule according to the user's request.
-
-Preserve the original destination and exact trip dates.
-Do not add or remove itinerary days.
-Never invent verified coordinates, addresses, prices, ratings,
-opening hours or booking confirmations.
-Keep unverified location coordinates and prices null.
+Return the complete updated itinerary as JSON.
+Preserve the exact destination, dates and number of days.
+Use exact names from researched places for real venues.
+Never invent coordinates, prices, ratings, schedules or opening hours.
+Keep unsupported facts null or unavailable.
 """
 
-        try:
-            updated = gemini_client.generate_json(
-                prompt,
-                "You are a careful travel itinerary editor. Return valid JSON only."
-            )
-        except Exception as exc:
-            raise RuntimeError("AI itinerary modification is unavailable") from exc
+        updated = await TravelResearchService.generate_json(
+            prompt,
+            "You are a careful itinerary editor. Return valid JSON only."
+        )
 
         if not isinstance(updated, dict):
-            raise RuntimeError("AI returned an invalid modified itinerary")
+            raise RuntimeError("AI itinerary modification is unavailable")
 
-        days = updated.get("days")
-
-        if not isinstance(days, list) or len(days) != len(original_dates):
+        if not isinstance(updated.get("days"), list) or len(updated["days"]) != len(dates):
             raise RuntimeError("Modified itinerary must preserve the original number of days")
 
-        for index, day in enumerate(days):
-            if not isinstance(day, dict):
-                raise RuntimeError("AI returned an invalid itinerary day")
+        updated["destination"] = destination
+        updated["budget"] = current_plan.get("budget")
+        updated["budget_currency"] = current_plan.get("budget_currency", "INR")
+        updated["party_type"] = current_plan.get("party_type", "solo")
+        updated["group_size"] = current_plan.get("group_size", 1)
+        updated["start_date"] = dates[0].isoformat()
+        updated["end_date"] = dates[-1].isoformat()
 
-            activities = day.get("activities")
+        class Request:
+            pass
 
-            if not isinstance(activities, list):
-                raise RuntimeError("AI returned invalid activities")
-
-            day["day_number"] = index + 1
-            day["date"] = original_dates[index].isoformat()
-
-            for activity in activities:
-                if not isinstance(activity, dict):
-                    raise RuntimeError("AI returned an invalid activity")
-
-                title = activity.get("title")
-                if not isinstance(title, str) or not title.strip():
-                    raise RuntimeError("Every activity must have a valid title")
-
-                activity["title"] = title.strip()
-                activity["latitude"] = None
-                activity["longitude"] = None
-                activity["location_verified"] = False
-                activity["location_source"] = None
-                activity["estimated_cost"] = None
-                activity["price_source"] = None
-                activity["price_is_live"] = False
-
-        updated["destination"] = original_destination
-        updated["estimated_total_cost"] = None
-        updated["cost_note"] = (
-            "Live prices have not been verified. No actual booking price is available."
+        req = Request()
+        req.destination = destination
+        req.start_date = dates[0].isoformat()
+        req.end_date = dates[-1].isoformat()
+        req.budget = current_plan.get("budget") or 20000
+        req.budget_currency = current_plan.get("budget_currency", "INR")
+        req.party_type = current_plan.get("party_type", "solo")
+        req.group_size = current_plan.get("group_size", 1)
+        req.notes = current_plan.get("notes")
+        result = TravelPlanningService._finalize(
+            updated, req, len(dates), research
         )
-        updated["location_note"] = (
-            "AI-suggested places are not verified against Google Places. "
-            "Coordinates are unavailable until verification."
-        )
-
-        return updated
+        return await TravelPlanningService._attach_route_estimates(result)

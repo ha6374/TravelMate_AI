@@ -16,7 +16,7 @@ import { useUIStore } from '../store/uiStore';
 import { MapViewer, MarkerPoint } from '../components/common/MapViewer';
 
 export const SafetyPage: React.FC = () => {
-  const { currentLocation, setCurrentLocation, setLocationPermissionGranted, openSOSModal, addToast } = useUIStore();
+  const { currentLocation, currentLocationAddress, setCurrentLocation, setLocationPermissionGranted, openSOSModal, addToast } = useUIStore();
   const [safetyData, setSafetyData] = useState<SafetyHubData | null>(null);
   const [contacts, setContacts] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(false);
@@ -259,7 +259,7 @@ export const SafetyPage: React.FC = () => {
         <div className="text-sm text-brand-text dark:text-dark-text">
           <strong>Device location:</strong>{' '}
           {currentLocation
-            ? `${currentLocation.latitude.toFixed(5)}, ${currentLocation.longitude.toFixed(5)}`
+            ? currentLocationAddress || 'Finding your address…'
             : 'Not available. Nearby facilities are not loaded.'}
         </div>
         <button

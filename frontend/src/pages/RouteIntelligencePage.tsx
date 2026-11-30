@@ -226,13 +226,15 @@ export const RouteIntelligencePage: React.FC = () => {
             <span className="text-[11px] text-brand-muted dark:text-dark-muted block">Lowest estimated fare</span>
           </div>
 
-          <div className="p-4 rounded-2xl bg-brand-surface dark:bg-dark-card border border-brand-border dark:border-dark-border space-y-1">
-            <span className="text-[11px] font-bold text-brand-muted dark:text-dark-muted uppercase">Expressway Tolls</span>
-            <p className="text-xl font-extrabold text-amber-600 dark:text-amber-400">
-              {routeData.toll_total_estimate != null ? `₹${routeData.toll_total_estimate.toLocaleString('en-IN')}` : 'Unavailable'}
-            </p>
-            <span className="text-[11px] text-brand-muted dark:text-dark-muted block">Fastag toll estimate</span>
-          </div>
+          {routeData.toll_total_estimate != null && (
+            <div className="p-4 rounded-2xl bg-brand-surface dark:bg-dark-card border border-brand-border dark:border-dark-border space-y-1">
+              <span className="text-[11px] font-bold text-brand-muted dark:text-dark-muted uppercase">Expressway Tolls</span>
+              <p className="text-xl font-extrabold text-amber-600 dark:text-amber-400">
+                ₹{routeData.toll_total_estimate.toLocaleString('en-IN')}
+              </p>
+              <span className="text-[11px] text-brand-muted dark:text-dark-muted block">Fastag toll estimate</span>
+            </div>
+          )}
         </div>
       )}
 
@@ -319,30 +321,26 @@ export const RouteIntelligencePage: React.FC = () => {
                       </div>
                     </div>
 
-                    <div className="text-right shrink-0">
-                      <span className="text-base font-extrabold text-brand-text dark:text-dark-text">
-                        {opt.fare_estimated != null
-                          ? `${opt.fare_currency || '₹'}${opt.fare_estimated.toLocaleString('en-IN')}`
-                          : 'Fare unavailable'}
-                      </span>
-                      <span className="text-[11px] text-brand-muted dark:text-dark-muted block">{opt.frequency || 'Schedule unavailable'}</span>
-                    </div>
+                    {(opt.fare_estimated != null || opt.frequency) && (
+                      <div className="text-right shrink-0">
+                        {opt.fare_estimated != null && (
+                          <span className="text-base font-extrabold text-brand-text dark:text-dark-text block">
+                            {`${opt.fare_currency || '₹'}${opt.fare_estimated.toLocaleString('en-IN')}`}
+                          </span>
+                        )}
+                        {opt.frequency && (
+                          <span className="text-[11px] text-brand-muted dark:text-dark-muted block">{opt.frequency}</span>
+                        )}
+                      </div>
+                    )}
                   </div>
 
-                  <div className="p-3 rounded-xl bg-brand-bg dark:bg-dark-subtle border border-brand-border dark:border-dark-border flex items-center justify-between text-xs gap-2">
-                    <div className="space-y-0.5">
-                      <span className="text-[10px] text-brand-muted dark:text-dark-muted block">Departure</span>
-                      <span className="font-bold text-brand-text dark:text-dark-text">{opt.departure_time || 'Unavailable'}</span>
+                  {opt.duration_str && (
+                    <div className="px-3 py-2 rounded-xl bg-brand-bg dark:bg-dark-subtle border border-brand-border dark:border-dark-border text-center text-xs">
+                      <span className="text-[11px] text-brand-muted dark:text-dark-muted">Estimated travel time</span>
+                      <p className="font-bold text-brand-text dark:text-dark-text">{opt.duration_str}</p>
                     </div>
-                    <div className="text-center px-2">
-                      <span className="text-[11px] text-brand-muted dark:text-dark-muted block">{opt.duration_str || 'Duration unavailable'}</span>
-                      <div className="w-12 sm:w-16 h-0.5 bg-brand-blue/50 mx-auto my-1" />
-                    </div>
-                    <div className="space-y-0.5 text-right">
-                      <span className="text-[10px] text-brand-muted dark:text-dark-muted block">Arrival</span>
-                      <span className="font-bold text-brand-text dark:text-dark-text">{opt.arrival_time || 'Unavailable'}</span>
-                    </div>
-                  </div>
+                  )}
 
                   {opt.highlights && (
                     <ul className="text-xs text-brand-muted dark:text-dark-muted space-y-1">
@@ -357,10 +355,12 @@ export const RouteIntelligencePage: React.FC = () => {
                 </div>
 
                 <div className="pt-3 border-t border-brand-border dark:border-dark-border flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-[11px] text-brand-muted dark:text-dark-muted flex items-center gap-1">
-                    <Leaf className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                    <span>{opt.carbon_kg != null ? `${opt.carbon_kg} kg CO₂` : 'Emissions unavailable'}</span>
-                  </span>
+                  {opt.carbon_kg != null && (
+                    <span className="text-[11px] text-brand-muted dark:text-dark-muted flex items-center gap-1">
+                      <Leaf className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                      <span>{opt.carbon_kg} kg CO₂</span>
+                    </span>
+                  )}
 
                   {opt.booking_reference_url && (
                     <a
@@ -463,12 +463,14 @@ export const RouteIntelligencePage: React.FC = () => {
             <div key={idx} className="space-y-3 pt-2">
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold">
                 <span className="text-brand-text dark:text-dark-text">{mm.title}</span>
-                <span className="text-teal-700 dark:text-brand-teal">
-                  {mm.total_fare != null ? `Total: ₹${mm.total_fare}` : 'Fare unavailable'}
-                  {mm.total_duration_minutes != null
-                    ? ` • ${Math.floor(mm.total_duration_minutes / 60)}h ${mm.total_duration_minutes % 60}m`
-                    : ' • Duration unavailable'}
-                </span>
+                {(mm.total_fare != null || mm.total_duration_minutes != null) && (
+                  <span className="text-teal-700 dark:text-brand-teal">
+                    {mm.total_fare != null && `Total: ₹${mm.total_fare}`}
+                    {mm.total_fare != null && mm.total_duration_minutes != null && ' • '}
+                    {mm.total_duration_minutes != null &&
+                      `${Math.floor(mm.total_duration_minutes / 60)}h ${mm.total_duration_minutes % 60}m`}
+                  </span>
+                )}
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -487,8 +489,8 @@ export const RouteIntelligencePage: React.FC = () => {
                       {leg.instructions}
                     </p>
                     <div className="flex justify-between text-[11px] text-brand-muted dark:text-dark-muted pt-1 font-semibold">
-                      <span>{leg.duration_minutes} mins</span>
-                      <span>₹{leg.fare}</span>
+                      {leg.duration_minutes != null && <span>{leg.duration_minutes} mins</span>}
+                      {leg.fare != null && <span>₹{leg.fare}</span>}
                     </div>
                   </div>
                 ))}

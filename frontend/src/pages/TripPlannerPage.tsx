@@ -470,12 +470,70 @@ export const TripPlannerPage: React.FC = () => {
                   </h2>
                 </div>
                 <div className="sm:text-right">
-                  <span className="text-xs text-brand-muted dark:text-dark-muted block">Estimated Cost</span>
-                  <span className="text-lg font-extrabold text-brand-blue dark:text-blue-400">
-                    ₹{itinerary.estimated_total_cost?.toLocaleString()}
+                  <span className="text-xs text-brand-muted dark:text-dark-muted block">
+                    {itinerary.estimated_total_cost != null ? 'Estimated Cost' : 'Live Cost Data'}
                   </span>
+                  <span className="text-sm font-bold text-brand-blue dark:text-blue-400">
+                    {itinerary.estimated_total_cost != null
+                      ? `₹${Number(itinerary.estimated_total_cost).toLocaleString('en-IN')}`
+                      : 'Not verified'}
+                  </span>
+                  <p className="text-[10px] text-brand-muted dark:text-dark-muted mt-1">
+                    Your budget is a limit, not a price quote.
+                  </p>
                 </div>
               </div>
+
+              {(itinerary.weather || itinerary.research_sources?.length || itinerary.research_limitations?.length) && (
+                <div className="rounded-xl border border-brand-border dark:border-dark-border bg-brand-bg dark:bg-dark-subtle p-3 space-y-2">
+                  <h3 className="text-xs font-bold text-brand-text dark:text-dark-text">Travel research</h3>
+                  {itinerary.weather?.current && (
+                    <div className="text-xs text-brand-muted dark:text-dark-muted">
+                      <span className="font-semibold text-brand-text dark:text-dark-text">Current weather: </span>
+                      {itinerary.weather.current.temperature_c}°C, {itinerary.weather.current.condition}
+                      {itinerary.weather.current.humidity_percent != null && ` · Humidity ${itinerary.weather.current.humidity_percent}%`}
+                    </div>
+                  )}
+                  {Array.isArray(itinerary.research_sources) && itinerary.research_sources.length > 0 && (
+                    <div className="flex flex-wrap gap-x-3 gap-y-1">
+                      {itinerary.research_sources.map((source: any, idx: number) => (
+                        <a key={`${source.url}-${idx}`} href={source.url} target="_blank" rel="noopener noreferrer" className="text-[11px] text-brand-blue dark:text-blue-400 underline">
+                          {source.title || source.provider}
+                        </a>
+                      ))}
+                    </div>
+                  )}
+                  {Array.isArray(itinerary.research_limitations) && itinerary.research_limitations.map((note: string, idx: number) => (
+                    <p key={idx} className="text-[10px] text-amber-700 dark:text-amber-300">{note}</p>
+                  ))}
+                  <p className="text-[10px] text-brand-muted dark:text-dark-muted">
+                    Map pins are shown only for places matched to OpenStreetMap records. Opening hours and prices may not be verified.
+                  </p>
+                </div>
+              )}
+
+              {Array.isArray(itinerary.route_estimates) && itinerary.route_estimates.length > 0 && (
+                <div className="rounded-xl border border-brand-border dark:border-dark-border p-3 space-y-2">
+                  <h3 className="text-xs font-bold text-brand-text dark:text-dark-text">
+                    Estimated driving between verified places
+                  </h3>
+                  {itinerary.route_estimates.map((route: any, idx: number) => (
+                    <div key={`${route.day_number}-${idx}`} className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <div className="min-w-0">
+                        <span className="font-semibold text-brand-text dark:text-dark-text">
+                          Day {route.day_number}: {route.from} → {route.to}
+                        </span>
+                      </div>
+                      <span className="text-brand-muted dark:text-dark-muted whitespace-nowrap">
+                        {route.distance_km} km · {route.duration_minutes} min
+                      </span>
+                    </div>
+                  ))}
+                  <p className="text-[10px] text-brand-muted dark:text-dark-muted">
+                    {itinerary.route_note || 'OSRM driving estimates. Live traffic is not included.'}
+                  </p>
+                </div>
+              )}
 
               {itinerary.trip_highlights && (
                 <div className="space-y-2">
@@ -573,7 +631,9 @@ export const TripPlannerPage: React.FC = () => {
                                 {act.time_slot}
                               </span>
                               <span className="text-xs font-bold text-brand-blue dark:text-blue-400">
-                                ₹{act.estimated_cost}
+                                {act.estimated_cost != null
+                                  ? `₹${Number(act.estimated_cost).toLocaleString('en-IN')}`
+                                  : 'Price not verified'}
                               </span>
                             </div>
                             <h5 className="font-bold text-sm text-brand-text dark:text-dark-text">
@@ -587,7 +647,20 @@ export const TripPlannerPage: React.FC = () => {
                                 <MapPin className="w-3 h-3 text-red-500" /> {act.location_name}
                               </span>
                               <span>• {act.duration_hours || 2} hrs duration</span>
+                              {act.location_verified && (
+                                <span className="text-emerald-700 dark:text-emerald-400 font-semibold">
+                                  Location matched to OpenStreetMap
+                                </span>
+                              )}
+                              {act.location_source_url && (
+                                <a href={act.location_source_url} target="_blank" rel="noopener noreferrer" className="text-brand-blue dark:text-blue-400 underline">
+                                  View source
+                                </a>
+                              )}
                             </div>
+                            {act.location_address && (
+                              <p className="text-[11px] text-brand-muted dark:text-dark-muted">{act.location_address}</p>
+                            )}
                           </div>
                         ))}
                       </div>

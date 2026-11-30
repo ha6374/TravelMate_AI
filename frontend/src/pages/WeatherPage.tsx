@@ -247,7 +247,7 @@ export const WeatherPage: React.FC = () => {
               const maxT = day.temp_max_c ?? day.max_temp_c ?? '—';
               const minT = day.temp_min_c ?? day.min_temp_c ?? '—';
               const desc = day.weather_description ?? day.condition ?? 'Clear';
-              const rainProb = day.precipitation_probability ?? day.rain_probability ?? 0;
+              const rainProb = day.precipitation_probability ?? day.rain_probability ?? null;
               return (
                 <div
                   key={idx}
@@ -273,12 +273,12 @@ export const WeatherPage: React.FC = () => {
                   <div className="pt-2 border-t border-brand-border dark:border-dark-border space-y-1">
                     <div className="flex items-center justify-between text-[10px] text-brand-muted dark:text-dark-muted">
                       <span>Rain</span>
-                      <span className="font-bold text-brand-blue dark:text-blue-400">{rainProb}%</span>
+                      <span className="font-bold text-brand-blue dark:text-blue-400">{rainProb === null ? 'Unavailable' : `${rainProb}%`}</span>
                     </div>
                     <div className="w-full h-1.5 rounded-full bg-brand-bg dark:bg-dark-subtle overflow-hidden">
                       <div
                         className="h-full bg-brand-blue rounded-full"
-                        style={{ width: `${rainProb}%` }}
+                        style={{ width: rainProb === null ? "0%" : `${Math.max(0, Math.min(100, rainProb))}%` }}
                       />
                     </div>
                   </div>

@@ -414,7 +414,59 @@ export const ChatPage: React.FC = () => {
                   >
                     <p className="whitespace-pre-wrap break-words">{m.content}</p>
 
+                    {!isUser && m.metadata_json && (
+                      <div className="mt-3 space-y-2">
+                        {Array.isArray(m.metadata_json.places) && m.metadata_json.places.length > 0 && (
+                          <div className="space-y-1.5">
+                            <p className="text-[10px] font-bold uppercase tracking-wider opacity-70">
+                              Researched places
+                            </p>
+                            {m.metadata_json.places.slice(0, 6).map((place, placeIdx) => (
+                              <div key={`${place.name}-${placeIdx}`} className="rounded-lg border border-brand-border dark:border-dark-border bg-brand-surface dark:bg-dark-card p-2.5">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="font-semibold text-xs">{place.name}</span>
+                                  {place.verified && (
+                                    <span className="text-[9px] rounded-full px-1.5 py-0.5 bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300">
+                                      OSM record
+                                    </span>
+                                  )}
+                                </div>
+                                {place.address && <p className="text-[10px] mt-1 opacity-70">{place.address}</p>}
+                                <div className="flex flex-wrap gap-3 mt-1.5 text-[10px]">
+                                  {place.source_url && (
+                                    <a href={place.source_url} target="_blank" rel="noopener noreferrer" className="text-brand-blue dark:text-blue-400 underline">
+                                      View map record
+                                    </a>
+                                  )}
+                                  {place.website && (
+                                    <a href={place.website} target="_blank" rel="noopener noreferrer" className="text-brand-blue dark:text-blue-400 underline">
+                                      Website
+                                    </a>
+                                  )}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
 
+                        {Array.isArray(m.metadata_json.sources) && m.metadata_json.sources.length > 0 && (
+                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-1">
+                            <span className="text-[10px] font-semibold opacity-70">Sources:</span>
+                            {m.metadata_json.sources.map((source, sourceIdx) => (
+                              <a key={`${source.url}-${sourceIdx}`} href={source.url} target="_blank" rel="noopener noreferrer" className="text-[10px] text-brand-blue dark:text-blue-400 underline">
+                                {source.title || source.provider || 'Source'}
+                              </a>
+                            ))}
+                          </div>
+                        )}
+
+                        {Array.isArray(m.metadata_json.limitations) && m.metadata_json.limitations.length > 0 && (
+                          <p className="text-[10px] opacity-70 pt-1">
+                            Note: {m.metadata_json.limitations.join(' ')}
+                          </p>
+                        )}
+                      </div>
+                    )}
                   </div>
 
                   <div className={`flex items-center gap-2 text-[11px] text-brand-muted dark:text-dark-muted ${isUser ? 'justify-end' : 'justify-start'}`}>

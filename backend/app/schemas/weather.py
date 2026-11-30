@@ -17,8 +17,8 @@ class DailyForecast(BaseModel):
     day_name: str
     temp_max_c: float
     temp_min_c: float
-    precipitation_probability: int
-    rain_sum_mm: float
+    precipitation_probability: Optional[int] = None
+    rain_sum_mm: Optional[float] = None
     weather_description: str
     icon_code: str
 

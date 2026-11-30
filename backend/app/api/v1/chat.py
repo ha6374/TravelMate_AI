@@ -42,7 +42,7 @@ def create_conversation(
     return ConversationResponse.model_validate(conv)
 
 @router.post("/conversations/{conversation_id}/messages", response_model=MessageResponse)
-def send_chat_message(
+async def send_chat_message(
     conversation_id: int,
     msg_in: MessageCreate,
     user: User = Depends(get_current_user),
@@ -76,7 +76,7 @@ def send_chat_message(
 
     # 3. Call AI Service
     try:
-        ai_result = TravelChatService.process_message(
+        ai_result = await TravelChatService.process_message(
             user_message=msg_in.content,
             history=history,
             user_coords=coords,
