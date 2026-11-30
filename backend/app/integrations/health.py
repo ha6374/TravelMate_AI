@@ -1,41 +1,46 @@
-from typing import Dict, Any
+from typing import Any, Dict
+
 from app.core.config import settings
+
 
 class IntegrationHealthService:
     @staticmethod
     def get_status() -> Dict[str, Any]:
+        maps_configured = bool(settings.GOOGLE_MAPS_API_KEY)
+        gemini_configured = bool(settings.GEMINI_API_KEY)
+
         return {
             "status": "healthy",
             "environment": settings.ENVIRONMENT,
             "integrations": {
                 "google_maps": {
-                    "provider": "Google Maps Platform (Maps JS, Places API, Routes API)",
-                    "api_key_configured": bool(settings.GOOGLE_MAPS_API_KEY),
-                    "status": "active" if settings.GOOGLE_MAPS_API_KEY else "fallback_active (Interactive Map & Curated Database)",
-                    "note": "Configurable in backend .env or via Frontend Settings modal."
+                    "provider": "Google Maps Platform",
+                    "api_key_configured": maps_configured,
+                    "status": "configured" if maps_configured else "unavailable",
+                    "note": "Nearby place discovery requires a valid Google Places API configuration."
                 },
                 "gemini_ai": {
-                    "provider": "Google Gemini (1.5 Flash Free Tier)",
-                    "api_key_configured": bool(settings.GEMINI_API_KEY),
-                    "status": "active" if settings.GEMINI_API_KEY else "fallback_active (Intelligent Structured Heuristic Engine)",
-                    "quota_strategy": "In-memory TTL cache + rate limiting enabled."
+                    "provider": "Google Gemini",
+                    "api_key_configured": gemini_configured,
+                    "status": "configured" if gemini_configured else "unavailable",
+                    "note": "AI-generated chat and itinerary features require a valid Gemini API key."
                 },
                 "weather": {
                     "provider": "Open-Meteo",
-                    "status": "active",
-                    "tier": "100% Free Open Data (No API Key Required)",
-                    "endpoint": settings.OPEN_METEO_BASE_URL
+                    "status": "configured",
+                    "note": "Live weather requests depend on Open-Meteo availability."
                 },
                 "database": {
-                    "engine": "SQLite / PostgreSQL via SQLAlchemy",
-                    "status": "connected"
+                    "engine": "SQLAlchemy",
+                    "status": "configured",
+                    "note": "Database connectivity is not actively probed by this endpoint."
                 },
                 "speech_and_voice": {
-                    "provider": "Browser Web Speech API (STT & TTS)",
+                    "provider": "Browser Web Speech API",
                     "status": "client_supported"
                 },
                 "geolocation": {
-                    "provider": "Browser Geolocation API (HTML5)",
+                    "provider": "Browser Geolocation API",
                     "status": "client_supported"
                 }
             }

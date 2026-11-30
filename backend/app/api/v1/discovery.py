@@ -18,7 +18,8 @@ async def search_nearby(req: NearbySearchRequest):
     (Category, Rating, Distance, Price Level, Open Status, Keywords).
     Powered by Google Places API with verified fallback engine.
     """
-    res = await GoogleMapsService.search_nearby(
+    try:
+        res = await GoogleMapsService.search_nearby(
         lat=req.latitude,
         lng=req.longitude,
         category=req.category,
@@ -26,9 +27,14 @@ async def search_nearby(req: NearbySearchRequest):
         min_rating=req.min_rating or 0.0,
         price_level=req.price_level,
         open_now=req.open_now or False,
-        keyword=req.keyword
-    )
-    return res
+            keyword=req.keyword
+        )
+        return res
+    except RuntimeError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail=str(exc)
+        ) from exc
 
 @router.get("/saved-places", response_model=List[dict])
 def get_saved_places(
@@ -58,15 +64,44 @@ def save_place(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
+    name = place.get("name")
+    if not isinstance(name, str) or not name.strip():
+        raise HTTPException(status_code=422, detail="A valid place name is required")
+
+    latitude = place.get("latitude")
+    longitude = place.get("longitude")
+
+    if (latitude is None) != (longitude is None):
+        raise HTTPException(
+            status_code=422,
+            detail="Latitude and longitude must either both be provided or both be omitted"
+        )
+
+    try:
+        latitude = float(latitude) if latitude is not None else None
+        longitude = float(longitude) if longitude is not None else None
+        rating = float(place["rating"]) if place.get("rating") is not None else 0.0
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=422, detail="Invalid place coordinates or rating")
+
+    if latitude is not None and not (-90 <= latitude <= 90):
+        raise HTTPException(status_code=422, detail="Invalid latitude")
+
+    if longitude is not None and not (-180 <= longitude <= 180):
+        raise HTTPException(status_code=422, detail="Invalid longitude")
+
+    if not (0 <= rating <= 5):
+        raise HTTPException(status_code=422, detail="Rating must be between 0 and 5")
+
     sp = SavedPlace(
         user_id=user.id,
-        name=place.get("name", "Saved Place"),
+        name=name.strip(),
         place_id=place.get("id"),
         address=place.get("address"),
-        category=place.get("category", "attraction"),
-        rating=float(place.get("rating", 4.5)),
-        latitude=float(place.get("latitude", 0.0)),
-        longitude=float(place.get("longitude", 0.0)),
+        category=place.get("category") or "attraction",
+        rating=rating,
+        latitude=latitude,
+        longitude=longitude,
         notes=place.get("notes")
     )
     db.add(sp)

@@ -9,8 +9,8 @@ class CurrentWeather(BaseModel):
     condition: str
     condition_code: int
     is_day: bool
-    uv_index: float
-    air_quality: Optional[str] = "Good"
+    uv_index: Optional[float] = None
+    air_quality: Optional[str] = None
 
 class DailyForecast(BaseModel):
     date: str
