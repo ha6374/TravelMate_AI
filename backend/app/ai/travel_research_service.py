@@ -26,7 +26,7 @@ class TravelResearchService:
         cls, latitude: float, longitude: float, radius: int = 12000
     ) -> List[Dict[str, Any]]:
         query = f"""
-        [out:json][timeout:25];
+        [out:json][timeout:12];
         (
           node["tourism"~"attraction|museum|viewpoint|gallery|zoo|theme_park"](around:{radius},{latitude},{longitude});
           way["tourism"~"attraction|museum|viewpoint|gallery|zoo|theme_park"](around:{radius},{latitude},{longitude});
@@ -42,7 +42,7 @@ class TravelResearchService:
         last_error = None
         for endpoint in cls.OVERPASS_URLS:
             try:
-                async with httpx.AsyncClient(timeout=35.0) as client:
+                async with httpx.AsyncClient(timeout=15.0) as client:
                     response = await client.post(
                         endpoint,
                         data={"data": query},
@@ -109,7 +109,7 @@ class TravelResearchService:
 
             except Exception as exc:
                 last_error = exc
-                logger.warning("Overpass endpoint unavailable: %s", exc)
+                logger.warning("Overpass endpoint %s unavailable (%s): %s", endpoint, type(exc).__name__, exc)
 
         logger.warning("All Overpass endpoints failed: %s", last_error)
         return []

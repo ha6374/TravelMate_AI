@@ -5,6 +5,7 @@ import time
 from typing import Optional, Dict, Any
 
 from google import genai
+from google.genai import types
 from app.core.config import settings
 
 logger = logging.getLogger("travelmate.ai")
@@ -46,14 +47,23 @@ class GeminiClient:
         if self.api_key:
             self._initialize_client()
 
-    def _generate_content(self, prompt: str):
+    def _generate_content(self, prompt: str, json_mode: bool = False):
         if not self.client:
             return None
 
         try:
+            config = None
+            if json_mode:
+                config = types.GenerateContentConfig(
+                    response_mime_type="application/json",
+                    temperature=0.2,
+                    max_output_tokens=8192,
+                )
+
             return self.client.models.generate_content(
                 model=self.model_name,
-                contents=prompt
+                contents=prompt,
+                config=config,
             )
         except Exception as e:
             logger.warning("Gemini API request failed: %s", e)
@@ -84,24 +94,26 @@ class GeminiClient:
             f"Prompt:\n{prompt}"
         )
 
-        response = self._generate_content(full_prompt)
+        response = self._generate_content(full_prompt, json_mode=True)
 
         if not response or not response.text:
             return None
 
         try:
             text = response.text.strip()
-
-            if text.startswith("```json"):
-                text = text[7:]
-
-            elif text.startswith("```"):
-                text = text[3:]
-
+            if text.startswith("```"):
+                text = text.split("\n", 1)[-1]
             if text.endswith("```"):
-                text = text[:-3]
+                text = text[:-3].strip()
 
-            data = json.loads(text.strip())
+            # Safely extract the first complete JSON object.
+            decoder = json.JSONDecoder()
+            start = text.find("{")
+            if start < 0:
+                raise ValueError("Gemini response contains no JSON object")
+            data, _ = decoder.raw_decode(text[start:])
+            if not isinstance(data, dict):
+                raise ValueError("Gemini JSON response is not an object")
 
             self._cache[cache_key] = {
                 "timestamp": now,
