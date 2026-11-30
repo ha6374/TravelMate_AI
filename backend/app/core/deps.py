@@ -16,8 +16,12 @@ def _is_token_valid_for_user(db: Session, payload: dict, user: User) -> bool:
     if "tv" in payload and payload["tv"] != (user.token_version or 0):
         return False
     jti = payload.get("jti")
-    if jti and db.query(RevokedToken.id).filter(RevokedToken.jti == jti).first():
+    if not isinstance(jti, str) or not jti.strip():
         return False
+
+    if db.query(RevokedToken.id).filter(RevokedToken.jti == jti).first():
+        return False
+
     return True
 
 
@@ -38,7 +42,7 @@ def get_current_user(
         raise credentials_exception
 
     user_id = payload.get("sub")
-    token_type = payload.get("type", "access")
+    token_type = payload.get("type")
     if not user_id or token_type != "access":
         raise credentials_exception
 
@@ -78,8 +82,8 @@ def verify_trip_ownership(db: Session, trip_id: int, user: User) -> Trip:
         )
     if trip.user_id != user.id:
         raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Not authorized to access this trip"
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Trip not found"
         )
     return trip
 
@@ -94,7 +98,7 @@ def get_optional_current_user(
     if not payload:
         return None
     user_id = payload.get("sub")
-    if not user_id or payload.get("type", "access") != "access":
+    if not user_id or payload.get("type") != "access":
         return None
     try:
         user = db.query(User).filter(User.id == int(user_id), User.is_active == True).first()

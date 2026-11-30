@@ -113,6 +113,8 @@ def validate_password_strength(password: str) -> None:
     """
     if not password or len(password) < 8:
         raise ValueError("Password must be at least 8 characters long.")
+    if len(password.encode("utf-8")) > 72:
+        raise ValueError("Password must not exceed 72 UTF-8 bytes.")
     if not re.search(r'[A-Z]', password):
         raise ValueError("Password must contain at least one uppercase letter (A-Z).")
     if not re.search(r'[a-z]', password):

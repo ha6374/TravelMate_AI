@@ -1,6 +1,7 @@
 from pydantic import BaseModel, EmailStr, ConfigDict, Field, field_validator
 from typing import Optional, Dict, Any
 from datetime import datetime
+from urllib.parse import urlsplit
 from app.core.security import normalize_and_validate_indian_phone
 
 
@@ -12,7 +13,47 @@ class UserPreferenceBase(BaseModel):
     theme: Optional[str] = "light"
     notifications_enabled: Optional[bool] = True
     live_tracking_enabled: Optional[bool] = False
-    custom_settings: Optional[Dict[str, Any]] = {}
+    custom_settings: Optional[Dict[str, Any]] = Field(default_factory=dict)
+
+    @field_validator("travel_style")
+    @classmethod
+    def validate_travel_style(cls, value):
+        allowed = {"balanced", "luxury", "backpacker", "adventurer"}
+        if value is not None and value.strip().lower() not in allowed:
+            raise ValueError("Invalid travel style.")
+        return value.strip().lower() if value is not None else value
+
+    @field_validator("diet_preference")
+    @classmethod
+    def validate_diet_preference(cls, value):
+        allowed = {"vegetarian", "vegan", "halal", "any"}
+        if value is not None and value.strip().lower() not in allowed:
+            raise ValueError("Invalid diet preference.")
+        return value.strip().lower() if value is not None else value
+
+    @field_validator("default_budget_level")
+    @classmethod
+    def validate_budget_level(cls, value):
+        allowed = {"budget", "moderate", "luxury"}
+        if value is not None and value.strip().lower() not in allowed:
+            raise ValueError("Invalid budget level.")
+        return value.strip().lower() if value is not None else value
+
+    @field_validator("language")
+    @classmethod
+    def validate_language(cls, value):
+        allowed = {"en", "hi", "es", "fr"}
+        if value is not None and value.strip().lower() not in allowed:
+            raise ValueError("Unsupported language.")
+        return value.strip().lower() if value is not None else value
+
+    @field_validator("theme")
+    @classmethod
+    def validate_theme(cls, value):
+        allowed = {"light", "dark", "system"}
+        if value is not None and value.strip().lower() not in allowed:
+            raise ValueError("Invalid theme.")
+        return value.strip().lower() if value is not None else value
 
 
 class UserPreferenceUpdate(UserPreferenceBase):
@@ -45,7 +86,24 @@ class UserLogin(BaseModel):
 class UserUpdate(BaseModel):
     full_name: Optional[str] = Field(default=None, min_length=2, max_length=100)
     phone: Optional[str] = None
-    avatar_url: Optional[str] = None
+    avatar_url: Optional[str] = Field(default=None, max_length=2048)
+
+    @field_validator("avatar_url")
+    @classmethod
+    def validate_avatar_url(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return value
+        value = value.strip()
+        if not value:
+            return None
+        if len(value) > 2048:
+            raise ValueError("Avatar URL is too long.")
+        parsed = urlsplit(value)
+        if parsed.scheme.lower() not in {"http", "https"} or not parsed.hostname:
+            raise ValueError("Avatar URL must be a valid HTTP or HTTPS URL.")
+        if parsed.username or parsed.password:
+            raise ValueError("Avatar URL must not contain embedded credentials.")
+        return value
 
     @field_validator("full_name")
     @classmethod
@@ -106,6 +164,13 @@ class ForgotPasswordMobileRequest(BaseModel):
 class VerifyOTPRequest(BaseModel):
     phone: str
     otp: str = Field(..., min_length=6, max_length=6)
+
+    @field_validator("otp")
+    @classmethod
+    def validate_otp_digits(cls, value: str) -> str:
+        if not value.isdigit():
+            raise ValueError("OTP must contain exactly 6 digits.")
+        return value
 
 
 class ResetPasswordEmailRequest(BaseModel):

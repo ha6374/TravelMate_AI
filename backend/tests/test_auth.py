@@ -416,11 +416,12 @@ def test_trip_activity_idor_protection():
 
         # Save a trip for User 1
         trip_res = client.post("/api/v1/trips/save", json={
+            "title": "Goa Beach Trip",
             "destination": "Goa, India",
             "start_date": "2026-12-01",
-            "end_date": "2026-12-03",
-            "total_budget": 25000,
-            "currency": "INR",
+            "end_date": "2026-12-01",
+            "budget": 25000,
+            "budget_currency": "INR",
             "party_type": "solo",
             "travel_style": "balanced",
             "days": [
@@ -432,7 +433,7 @@ def test_trip_activity_idor_protection():
                         {
                             "title": "Calangute Beach Stroll",
                             "time_slot": "morning",
-                            "cost": 0
+                            "estimated_cost": 0
                         }
                     ]
                 }

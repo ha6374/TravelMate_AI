@@ -85,10 +85,14 @@ def _revoke_access_token_jti(db: Session, token: Optional[str], user_id: int) ->
     if not token:
         return
     payload = decode_access_token(token)
-    if not payload:
+    if not payload or payload.get("type") != "access":
         return
+
+    if payload.get("sub") != str(user_id):
+        return
+
     jti = payload.get("jti")
-    if not jti:
+    if not isinstance(jti, str) or not jti.strip():
         return
     existing = db.query(RevokedToken.id).filter(RevokedToken.jti == jti).first()
     if existing:
@@ -116,27 +120,37 @@ def ensure_demo_user(db: Session) -> Optional[User]:
             is_phone_verified=True,
             avatar_url="https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=300&q=80"
         )
-        db.add(user)
-        db.commit()
-        db.refresh(user)
+        try:
+            db.add(user)
+            db.flush()
 
-        pref = UserPreference(
-            user_id=user.id,
-            travel_style="balanced",
-            diet_preference="vegetarian",
-            default_budget_level="moderate",
-            language="en",
-            theme="light"
-        )
-        db.add(pref)
-        db.commit()
+            pref = UserPreference(
+                user_id=user.id,
+                travel_style="balanced",
+                diet_preference="vegetarian",
+                default_budget_level="moderate",
+                language="en",
+                theme="light"
+            )
+            db.add(pref)
+            db.commit()
+            db.refresh(user)
+        except Exception:
+            db.rollback()
+            logger.exception("Demo account creation transaction failed")
+            raise
     else:
         # Guarantee demo user is active & verified in development mode
         if not user.is_verified or not user.is_active or user.phone != "+919876543210":
-            user.is_verified = True
-            user.is_active = True
-            user.phone = "+919876543210"
-            db.commit()
+            try:
+                user.is_verified = True
+                user.is_active = True
+                user.phone = "+919876543210"
+                db.commit()
+            except Exception:
+                db.rollback()
+                logger.exception("Demo account update transaction failed")
+                raise
     return user
 
 
@@ -211,28 +225,35 @@ async def register(
         is_phone_verified=False,
         avatar_url="https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=300&q=80"
     )
-    db.add(user)
-    db.commit()
-    db.refresh(user)
-
-    # Initialize default preferences
-    pref = UserPreference(user_id=user.id)
-    db.add(pref)
-    db.commit()
-
-    # 8. Generate Email Verification Token
+    # Create user, preferences and verification token atomically.
     raw_token = generate_secure_token()
     token_h = hash_token(raw_token)
     expires_at = datetime.now(timezone.utc) + timedelta(hours=settings.EMAIL_VERIFICATION_EXPIRE_HOURS)
 
-    verification_record = EmailVerificationToken(
-        user_id=user.id,
-        token_hash=token_h,
-        expires_at=expires_at,
-        is_used=False
-    )
-    db.add(verification_record)
-    db.commit()
+    try:
+        db.add(user)
+        db.flush()
+
+        pref = UserPreference(user_id=user.id)
+        db.add(pref)
+
+        verification_record = EmailVerificationToken(
+            user_id=user.id,
+            token_hash=token_h,
+            expires_at=expires_at,
+            is_used=False
+        )
+        db.add(verification_record)
+
+        db.commit()
+        db.refresh(user)
+    except Exception:
+        db.rollback()
+        logger.exception("Registration transaction failed")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Unable to complete registration. Please try again."
+        )
 
     # 9. Send Email Verification safely
     try:
@@ -308,10 +329,18 @@ def verify_email(token: str, db: Session = Depends(get_db)):
     if not user:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found.")
 
-    user.is_verified = True
-    user.is_active = True
-    record.is_used = True
-    db.commit()
+    try:
+        user.is_verified = True
+        user.is_active = True
+        record.is_used = True
+        db.commit()
+    except Exception:
+        db.rollback()
+        logger.exception("Email verification transaction failed")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Unable to verify email. Please try again."
+        )
 
     return AuthMessageResponse(
         success=True,
@@ -353,8 +382,16 @@ def resend_verification(
         expires_at=expires_at,
         is_used=False
     )
-    db.add(verification_record)
-    db.commit()
+    try:
+        db.add(verification_record)
+        db.commit()
+    except Exception:
+        db.rollback()
+        logger.exception("Resend verification transaction failed")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Unable to resend verification email. Please try again."
+        )
 
     try:
         email_status = EmailService.send_verification_email(
@@ -449,19 +486,43 @@ def login(
         else:
             user.locked_until = None
             user.failed_login_attempts = 0
-            db.commit()
+            try:
+                db.commit()
+            except Exception:
+                db.rollback()
+                logger.exception("Login lockout reset transaction failed")
+                raise HTTPException(
+                    status_code=500,
+                    detail="Unable to process login. Please try again."
+                )
 
     # Verify Password
     if not verify_password(login_in.password, user.hashed_password):
         user.failed_login_attempts = (user.failed_login_attempts or 0) + 1
         if user.failed_login_attempts >= 5:
             user.locked_until = datetime.now(timezone.utc) + timedelta(minutes=15)
-            db.commit()
+            try:
+                db.commit()
+            except Exception:
+                db.rollback()
+                logger.exception("Login account lockout transaction failed")
+                raise HTTPException(
+                    status_code=500,
+                    detail="Unable to process login. Please try again."
+                )
             raise HTTPException(
                 status_code=status.HTTP_429_TOO_MANY_REQUESTS,
                 detail="Too many failed login attempts. Account temporarily locked for 15 minutes."
             )
-        db.commit()
+        try:
+            db.commit()
+        except Exception:
+            db.rollback()
+            logger.exception("Failed login attempt transaction failed")
+            raise HTTPException(
+                status_code=500,
+                detail="Unable to process login. Please try again."
+            )
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail=f"Incorrect password. {5 - user.failed_login_attempts} attempts remaining before temporary lockout.",
@@ -493,8 +554,16 @@ def login(
         if login_in.remember_me
         else timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
     )
-    access_token, refresh_token = _issue_session_tokens(db, user, access_delta=token_delta)
-    db.commit()
+    try:
+        access_token, refresh_token = _issue_session_tokens(db, user, access_delta=token_delta)
+        db.commit()
+    except Exception:
+        db.rollback()
+        logger.exception("Successful login session transaction failed")
+        raise HTTPException(
+            status_code=500,
+            detail="Unable to create login session. Please try again."
+        )
 
     return Token(
         access_token=access_token,
@@ -529,13 +598,22 @@ def refresh_access_token(
     if not record:
         raise credentials_exception
 
+    # Ensure the JWT subject matches the owner of the stored refresh token.
+    if payload.get("sub") != str(record.user_id):
+        raise credentials_exception
+
     if record.is_revoked:
         # Replay / reuse detection: revoke all active refresh tokens for this user
         db.query(RefreshToken).filter(
             RefreshToken.user_id == record.user_id,
             RefreshToken.is_revoked == False,
         ).update({"is_revoked": True})
-        db.commit()
+        try:
+            db.commit()
+        except Exception:
+            db.rollback()
+            logger.exception("Refresh-token replay revocation failed")
+            raise HTTPException(status_code=500, detail="Unable to validate session. Please try again.")
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Refresh token has been revoked",
@@ -546,7 +624,12 @@ def refresh_access_token(
     record_expires = record.expires_at.replace(tzinfo=timezone.utc) if record.expires_at.tzinfo is None else record.expires_at
     if now_utc > record_expires:
         record.is_revoked = True
-        db.commit()
+        try:
+            db.commit()
+        except Exception:
+            db.rollback()
+            logger.exception("Expired refresh-token cleanup failed")
+            raise HTTPException(status_code=500, detail="Unable to validate session. Please try again.")
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Refresh token has expired",
@@ -563,13 +646,26 @@ def refresh_access_token(
         )
     if "tv" in payload and payload["tv"] != (user.token_version or 0):
         record.is_revoked = True
-        db.commit()
+        try:
+            db.commit()
+        except Exception:
+            db.rollback()
+            logger.exception("Refresh-token version-mismatch revocation failed")
+            raise HTTPException(status_code=500, detail="Unable to validate session. Please try again.")
         raise credentials_exception
 
-    # Rotate refresh token
-    record.is_revoked = True
-    access_token, new_refresh_token = _issue_session_tokens(db, user)
-    db.commit()
+    # Rotate refresh token atomically.
+    try:
+        record.is_revoked = True
+        access_token, new_refresh_token = _issue_session_tokens(db, user)
+        db.commit()
+    except Exception:
+        db.rollback()
+        logger.exception("Refresh token rotation transaction failed")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Unable to refresh session. Please try again."
+        )
 
     return Token(
         access_token=access_token,
@@ -617,8 +713,16 @@ def forgot_password_email(
         expires_at=expires_at,
         is_used=False
     )
-    db.add(reset_record)
-    db.commit()
+    try:
+        db.add(reset_record)
+        db.commit()
+    except Exception:
+        db.rollback()
+        logger.exception("Forgot-password email transaction failed")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Unable to process password recovery. Please try again."
+        )
 
     try:
         email_status = EmailService.send_password_reset_email(
@@ -701,13 +805,21 @@ def reset_password_email(
     if not user:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found.")
 
-    # Update password securely and invalidate all active sessions
-    user.hashed_password = get_password_hash(req.new_password)
-    user.failed_login_attempts = 0
-    user.locked_until = None
-    record.is_used = True
-    _revoke_user_sessions(db, user, bump_token_version=True)
-    db.commit()
+    # Update password securely and invalidate all active sessions atomically.
+    try:
+        user.hashed_password = get_password_hash(req.new_password)
+        user.failed_login_attempts = 0
+        user.locked_until = None
+        record.is_used = True
+        _revoke_user_sessions(db, user, bump_token_version=True)
+        db.commit()
+    except Exception:
+        db.rollback()
+        logger.exception("Email password reset transaction failed")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Unable to reset password. Please try again."
+        )
 
     # Best-effort confirmation email
     try:
@@ -740,25 +852,26 @@ async def forgot_password_mobile(
     except ValueError as ve:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(ve))
 
-    # Check cooldown on phone
+    generic_msg = "If this mobile number is registered, a 6-digit verification OTP has been sent."
+    now_utc = datetime.now(timezone.utc)
+
+    user = db.query(User).filter(User.phone == normalized_phone).first()
+
+    # Check cooldown without revealing whether the account exists.
     recent_otp = db.query(OTPVerification).filter(
         OTPVerification.phone == normalized_phone,
         OTPVerification.purpose == "password_reset"
     ).order_by(OTPVerification.created_at.desc()).first()
 
-    now_utc = datetime.now(timezone.utc)
     if recent_otp and recent_otp.created_at:
         otp_created = recent_otp.created_at.replace(tzinfo=timezone.utc) if recent_otp.created_at.tzinfo is None else recent_otp.created_at
         elapsed_seconds = (now_utc - otp_created).total_seconds()
         if elapsed_seconds < settings.OTP_RESEND_COOLDOWN_SECONDS:
-            cooldown_left = int(settings.OTP_RESEND_COOLDOWN_SECONDS - elapsed_seconds)
-            raise HTTPException(
-                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                detail=f"Please wait {cooldown_left} seconds before requesting a new OTP."
+            return AuthMessageResponse(
+                success=True,
+                message=generic_msg,
+                cooldown_seconds=settings.OTP_RESEND_COOLDOWN_SECONDS
             )
-
-    user = db.query(User).filter(User.phone == normalized_phone).first()
-    generic_msg = "If this mobile number is registered, a 6-digit verification OTP has been sent."
 
     if not user:
         return AuthMessageResponse(
@@ -788,8 +901,16 @@ async def forgot_password_mobile(
         expires_at=expires_at,
         is_verified=False
     )
-    db.add(otp_record)
-    db.commit()
+    try:
+        db.add(otp_record)
+        db.commit()
+    except Exception:
+        db.rollback()
+        logger.exception("Password reset OTP creation transaction failed")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Unable to process OTP request. Please try again."
+        )
 
     try:
         sms_res = await sms_provider_instance.send_otp(normalized_phone, otp, purpose="password_reset")
@@ -852,8 +973,13 @@ def verify_otp(
     now_utc = datetime.now(timezone.utc)
     record_expires = record.expires_at.replace(tzinfo=timezone.utc) if record.expires_at.tzinfo is None else record.expires_at
     if now_utc > record_expires:
-        db.delete(record)
-        db.commit()
+        try:
+            db.delete(record)
+            db.commit()
+        except Exception:
+            db.rollback()
+            logger.exception("Expired OTP cleanup failed")
+            raise HTTPException(status_code=500, detail="Unable to process OTP. Please try again.")
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="This OTP has expired. Please request a new OTP."
@@ -861,8 +987,13 @@ def verify_otp(
 
     # Check attempt limit
     if record.attempts >= record.max_attempts:
-        db.delete(record)
-        db.commit()
+        try:
+            db.delete(record)
+            db.commit()
+        except Exception:
+            db.rollback()
+            logger.exception("OTP attempt-limit cleanup failed")
+            raise HTTPException(status_code=500, detail="Unable to process OTP. Please try again.")
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Too many incorrect OTP attempts. For security, please request a new OTP."
@@ -872,11 +1003,17 @@ def verify_otp(
     input_otp_hash = hash_token(req.otp.strip())
 
     if input_otp_hash != record.otp_hash:
-        db.commit()
         remaining = record.max_attempts - record.attempts
-        if remaining <= 0:
-            db.delete(record)
+        try:
+            if remaining <= 0:
+                db.delete(record)
             db.commit()
+        except Exception:
+            db.rollback()
+            logger.exception("OTP failed-attempt transaction failed")
+            raise HTTPException(status_code=500, detail="Unable to process OTP. Please try again.")
+
+        if remaining <= 0:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Too many incorrect OTP attempts. Please request a new OTP."
@@ -890,7 +1027,15 @@ def verify_otp(
     raw_reset_token = generate_secure_token()
     record.is_verified = True
     record.reset_token_hash = hash_token(raw_reset_token)
-    db.commit()
+    try:
+        db.commit()
+    except Exception:
+        db.rollback()
+        logger.exception("OTP verification transaction failed")
+        raise HTTPException(
+            status_code=500,
+            detail="Unable to verify OTP. Please try again."
+        )
 
     return AuthMessageResponse(
         success=True,
@@ -940,8 +1085,16 @@ def reset_password_mobile(
     now_utc = datetime.now(timezone.utc)
     record_expires = otp_record.expires_at.replace(tzinfo=timezone.utc) if otp_record.expires_at.tzinfo is None else otp_record.expires_at
     if now_utc > record_expires + timedelta(minutes=10):
-        db.delete(otp_record)
-        db.commit()
+        try:
+            db.delete(otp_record)
+            db.commit()
+        except Exception:
+            db.rollback()
+            logger.exception("Expired mobile reset-session cleanup failed")
+            raise HTTPException(
+                status_code=500,
+                detail="Unable to process password reset. Please try again."
+            )
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Password reset session timed out. Please request a new OTP."
@@ -951,12 +1104,20 @@ def reset_password_mobile(
     if not user:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found.")
 
-    user.hashed_password = get_password_hash(req.new_password)
-    user.failed_login_attempts = 0
-    user.locked_until = None
-    db.delete(otp_record)
-    _revoke_user_sessions(db, user, bump_token_version=True)
-    db.commit()
+    try:
+        user.hashed_password = get_password_hash(req.new_password)
+        user.failed_login_attempts = 0
+        user.locked_until = None
+        db.delete(otp_record)
+        _revoke_user_sessions(db, user, bump_token_version=True)
+        db.commit()
+    except Exception:
+        db.rollback()
+        logger.exception("Mobile password reset transaction failed")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Unable to reset password. Please try again."
+        )
 
     # Best-effort confirmation email
     try:
@@ -987,16 +1148,25 @@ def logout(
     Module 9: User Logout endpoint.
     Revokes the user's active refresh token(s) and current access token.
     """
-    if logout_in and logout_in.refresh_token:
-        token_h = hash_token(logout_in.refresh_token)
-        db.query(RefreshToken).filter(
-            RefreshToken.user_id == user.id,
-            RefreshToken.token_hash == token_h,
-            RefreshToken.is_revoked == False,
-        ).update({"is_revoked": True})
-    else:
-        _revoke_user_sessions(db, user, bump_token_version=False)
+    try:
+        if logout_in and logout_in.refresh_token:
+            token_h = hash_token(logout_in.refresh_token)
+            db.query(RefreshToken).filter(
+                RefreshToken.user_id == user.id,
+                RefreshToken.token_hash == token_h,
+                RefreshToken.is_revoked == False,
+            ).update({"is_revoked": True})
+        else:
+            _revoke_user_sessions(db, user, bump_token_version=False)
 
-    _revoke_access_token_jti(db, token, user.id)
-    db.commit()
+        _revoke_access_token_jti(db, token, user.id)
+        db.commit()
+    except Exception:
+        db.rollback()
+        logger.exception("Logout session revocation transaction failed")
+        raise HTTPException(
+            status_code=500,
+            detail="Unable to complete logout. Please try again."
+        )
+
     return {"message": "Successfully logged out."}

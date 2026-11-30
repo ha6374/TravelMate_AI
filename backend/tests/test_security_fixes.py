@@ -74,10 +74,12 @@ def _delete_user_by_id(user_id: int):
         db.query(RevokedToken).filter(RevokedToken.user_id == user_id).delete()
         db.query(PhotoJournal).filter(PhotoJournal.user_id == user_id).delete()
         db.query(Expense).filter(Expense.user_id == user_id).delete()
+        db.query(Trip).filter(Trip.user_id == user_id).delete()
+        db.query(UserPreference).filter(UserPreference.user_id == user_id).delete()
         user = db.query(User).filter(User.id == user_id).first()
         if user:
             db.delete(user)
-            db.commit()
+        db.commit()
     finally:
         db.close()
 
@@ -165,54 +167,29 @@ def test_registration_prevents_role_privilege_escalation():
 
 
 # ----------------------------------------------------------------------
-# 1C. API Key Update Endpoint Authorization
+# 1C. Runtime API Key Update Endpoint Removed
 # ----------------------------------------------------------------------
 
-def test_api_key_update_requires_admin_and_never_exposes_keys():
-    traveler_id, t_email, _, t_pw = _create_verified_user("traveler", role="traveler")
-    admin_id, a_email, _, a_pw = _create_verified_user("admin", role="admin")
+def test_runtime_api_key_update_endpoint_is_not_available():
+    with TestClient(app) as client:
+        update_res = client.post(
+            "/api/v1/health/update-keys",
+            json={
+                "google_maps_api_key": "fake-maps-key",
+                "gemini_api_key": "fake-gemini-key",
+            },
+        )
+        assert update_res.status_code == 404
 
-    orig_maps = settings.GOOGLE_MAPS_API_KEY
-    orig_gemini = settings.GEMINI_API_KEY
-    try:
-        with TestClient(app) as client:
-            # 1. Unauthenticated -> 401
-            res_unauth = client.post("/api/v1/health/update-keys", json={
-                "google_maps_api_key": "maps-test-123"
-            })
-            assert res_unauth.status_code == 401
+        health_res = client.get("/api/v1/health")
+        assert health_res.status_code == 200
 
-            # 2. Traveler user -> 403
-            t_tokens = _login(client, t_email, t_pw)
-            res_traveler = client.post(
-                "/api/v1/health/update-keys",
-                json={"google_maps_api_key": "maps-test-123"},
-                headers={"Authorization": f"Bearer {t_tokens['access_token']}"},
-            )
-            assert res_traveler.status_code == 403
-
-            # 3. Admin user -> 200 and no key echoed back
-            a_tokens = _login(client, a_email, a_pw)
-            test_secret_key = "fake-maps-key-never-expose"
-            res_admin = client.post(
-                "/api/v1/health/update-keys",
-                json={"google_maps_api_key": test_secret_key},
-                headers={"Authorization": f"Bearer {a_tokens['access_token']}"},
-            )
-            assert res_admin.status_code == 200
-            body = res_admin.json()
-            assert body["google_maps_configured"] is True
-            assert test_secret_key not in str(body)
-
-            # 4. Health check never exposes key value
-            health_res = client.get("/api/v1/health")
-            assert health_res.status_code == 200
-            assert test_secret_key not in str(health_res.json())
-    finally:
-        settings.GOOGLE_MAPS_API_KEY = orig_maps
-        settings.GEMINI_API_KEY = orig_gemini
-        _delete_user_by_id(traveler_id)
-        _delete_user_by_id(admin_id)
+        health_data = health_res.json()
+        assert "integrations" in health_data
+        assert "google_maps_api_key" not in str(health_data)
+        assert "gemini_api_key" not in str(health_data)
+        assert "fake-maps-key" not in str(health_data)
+        assert "fake-gemini-key" not in str(health_data)
 
 
 # ----------------------------------------------------------------------
@@ -268,18 +245,24 @@ def test_cross_user_trip_budget_expense_and_photo_isolation():
 
             # User 1 saves a trip
             trip_res = client.post("/api/v1/trips/save", json={
+                "title": "Udaipur Security Test Trip",
                 "destination": "Udaipur, Rajasthan",
-                "start_date": "2026-12-10",
-                "end_date": "2026-12-12",
-                "estimated_total_cost": 18000,
+                "budget": 18000,
+                "budget_currency": "INR",
                 "party_type": "solo",
                 "group_size": 1,
-                "days": []
+                "days": [
+                    {
+                        "day_number": 1,
+                        "date": "2026-12-10",
+                        "activities": []
+                    }
+                ]
             }, headers=h1)
             assert trip_res.status_code == 200
             trip_id = trip_res.json()["id"]
 
-            # User 2 tries creating an expense with User 1's trip_id -> 403
+            # User 2 tries creating an expense with User 1's trip_id -> 404
             exp_hack = client.post("/api/v1/budget/expenses", json={
                 "trip_id": trip_id,
                 "category": "food",
@@ -287,36 +270,36 @@ def test_cross_user_trip_budget_expense_and_photo_isolation():
                 "description": "Unauthorized expense",
                 "date": "2026-12-10"
             }, headers=h2)
-            assert exp_hack.status_code == 403
+            assert exp_hack.status_code == 404
 
-            # User 2 tries accessing budget summary for User 1's trip -> 403
+            # User 2 tries accessing budget summary for User 1's trip -> 404
             sum_hack = client.get(f"/api/v1/budget/summary?trip_id={trip_id}", headers=h2)
-            assert sum_hack.status_code == 403
+            assert sum_hack.status_code == 404
 
-            # User 2 tries listing expenses for User 1's trip -> 403
+            # User 2 tries listing expenses for User 1's trip -> 404
             list_hack = client.get(f"/api/v1/budget/expenses?trip_id={trip_id}", headers=h2)
-            assert list_hack.status_code == 403
+            assert list_hack.status_code == 404
 
-            # User 2 tries adding photo journal linked to User 1's trip -> 403
+            # User 2 tries adding photo journal linked to User 1's trip -> 404
             photo_hack = client.post("/api/v1/after-travel/photos", json={
                 "trip_id": trip_id,
                 "caption": "Intruder photo",
                 "image_url": "https://example.com/photo.jpg"
             }, headers=h2)
-            assert photo_hack.status_code == 403
+            assert photo_hack.status_code == 404
 
-            # User 2 tries reading photo journal or summary for User 1's trip -> 403
+            # User 2 tries reading photo journal or summary for User 1's trip -> 404
             photos_get_hack = client.get(f"/api/v1/after-travel/photos?trip_id={trip_id}", headers=h2)
-            assert photos_get_hack.status_code == 403
+            assert photos_get_hack.status_code == 404
 
             after_sum_hack = client.get(f"/api/v1/after-travel/summary/{trip_id}", headers=h2)
-            assert after_sum_hack.status_code == 403
+            assert after_sum_hack.status_code == 404
 
-            # User 2 tries reading or deleting User 1's trip -> 403
+            # User 2 tries reading or deleting User 1's trip -> 404
             trip_get_hack = client.get(f"/api/v1/trips/{trip_id}", headers=h2)
-            assert trip_get_hack.status_code == 403
+            assert trip_get_hack.status_code == 404
             trip_del_hack = client.delete(f"/api/v1/trips/{trip_id}", headers=h2)
-            assert trip_del_hack.status_code == 403
+            assert trip_del_hack.status_code == 404
 
             # Nonexistent trip_id -> 404
             assert client.get("/api/v1/budget/summary?trip_id=99999999", headers=h1).status_code == 404
@@ -519,18 +502,20 @@ def test_validation_budget_expense_review_group_and_phone():
             assert res_bad_group.status_code == 422
 
             res_save_bad_budget = client.post("/api/v1/trips/save", json={
+                "title": "Invalid Budget Test",
                 "destination": "Goa",
-                "estimated_total_cost": -100,
+                "budget": -100,
                 "group_size": 1,
-                "days": []
+                "days": [{"day_number": 1, "date": "2026-12-01", "activities": []}]
             }, headers=h1)
             assert res_save_bad_budget.status_code == 422
 
             res_save_bad_group = client.post("/api/v1/trips/save", json={
+                "title": "Invalid Group Test",
                 "destination": "Goa",
-                "estimated_total_cost": 10000,
+                "budget": 10000,
                 "group_size": 0,
-                "days": []
+                "days": [{"day_number": 1, "date": "2026-12-01", "activities": []}]
             }, headers=h1)
             assert res_save_bad_group.status_code == 422
 
