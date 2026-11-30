@@ -41,6 +41,9 @@ export const MapViewer: React.FC<MapViewerProps> = ({
   const { openSettings } = useUIStore();
   const { user, isAuthenticated } = useAuthStore();
   const isAdmin = Boolean(isAuthenticated && user?.role?.toLowerCase() === 'admin');
+  const selectedMarker = markers.find(
+    (marker) => String(marker.id) === String(selectedMarkerId)
+  );
 
   const googleApiKey = import.meta.env.VITE_GOOGLE_MAPS_API_KEY || '';
 
@@ -90,6 +93,18 @@ export const MapViewer: React.FC<MapViewerProps> = ({
           ],
         });
 
+        const selectedMarker = markers.find(
+          (marker) => String(marker.id) === String(selectedMarkerId)
+        );
+
+        if (selectedMarker) {
+          map.setCenter({
+            lat: selectedMarker.latitude,
+            lng: selectedMarker.longitude,
+          });
+          map.setZoom(Math.max(zoom, 16));
+        }
+
         markers.forEach((m) => {
           const marker = new google.maps.Marker({
             position: { lat: m.latitude, lng: m.longitude },
@@ -112,9 +127,15 @@ export const MapViewer: React.FC<MapViewerProps> = ({
           });
 
           marker.addListener('click', () => {
+            map.panTo({ lat: m.latitude, lng: m.longitude });
+            map.setZoom(Math.max(map.getZoom() || zoom, 16));
             infoWindow.open(map, marker);
             if (onMarkerClick) onMarkerClick(m);
           });
+
+          if (selectedMarker && String(selectedMarker.id) === String(m.id)) {
+            infoWindow.open(map, marker);
+          }
         });
 
         if (routePath.length > 1) {
@@ -227,6 +248,24 @@ export const MapViewer: React.FC<MapViewerProps> = ({
               </div>
             )}
           </div>
+
+          {selectedMarker && (
+            <div className="relative z-10 rounded-xl border border-brand-blue bg-brand-surface/95 dark:bg-dark-card/95 px-3 py-2">
+              <p className="text-xs font-bold text-brand-text dark:text-dark-text">
+                {selectedMarker.title}
+              </p>
+              {selectedMarker.address && (
+                <p className="mt-1 text-[11px] text-brand-muted dark:text-dark-muted">
+                  {selectedMarker.address}
+                </p>
+              )}
+              {selectedMarker.rating != null && (
+                <p className="mt-1 text-[11px] font-semibold text-amber-500">
+                  ★ {selectedMarker.rating}
+                </p>
+              )}
+            </div>
+          )}
 
           {/* Coordinate Status Footnote */}
           <div className="relative z-10 flex flex-wrap items-center justify-between gap-2 text-[11px] text-brand-muted dark:text-dark-muted bg-brand-surface/90 dark:bg-dark-card/90 border border-brand-border dark:border-dark-border px-3 py-1.5 rounded-lg shrink-0">

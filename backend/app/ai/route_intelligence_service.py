@@ -1,204 +1,297 @@
-import math
-from typing import Dict, Any, List
-from app.schemas.route import RouteComparisonResponse, TransportOption, MultiModalRoute, MultiModalLeg
+import logging
+import httpx
+import time
+import threading
+
+from app.core.config import settings
+from app.schemas.route import RouteComparisonResponse, TransportOption
+
+logger = logging.getLogger("travelmate.routes")
+
 
 class RouteIntelligenceService:
-    """
-    Module 6: Route Intelligence Service
-    Computes comparative travel options across flights, trains, intercity buses,
-    taxis, and public transit, including tolls, distance, and multi-modal legs.
-    """
-    KNOWN_COORDINATES = {
-        "delhi": (28.6139, 77.2090),
-        "new delhi": (28.6139, 77.2090),
-        "mumbai": (19.0760, 72.8777),
-        "jaipur": (26.9124, 75.7873),
-        "agra": (27.1767, 78.0081),
-        "bangalore": (12.9716, 77.5946),
-        "bengaluru": (12.9716, 77.5946),
-        "goa": (15.2993, 74.1240),
-        "varanasi": (25.3176, 82.9739),
-        "kolkata": (22.5726, 88.3639),
-        "chennai": (13.0827, 80.2707),
-        "hyderabad": (17.3850, 78.4867),
-        "manali": (32.2432, 77.1892),
-        "shimla": (31.1048, 77.1734),
-        "rishikesh": (30.0869, 78.2676),
-    }
+    GEOCODE_URL = "https://maps.googleapis.com/maps/api/geocode/json"
+    ROUTES_URL = "https://routes.googleapis.com/directions/v2:computeRoutes"
+
+    _geocode_cache = {}
+    _nominatim_lock = threading.Lock()
+    _last_nominatim_request = 0.0
 
     @classmethod
-    def calculate_distance_km(cls, lat1: float, lon1: float, lat2: float, lon2: float) -> float:
-        # Haversine formula
-        r = 6371.0
-        dlat = math.radians(lat2 - lat1)
-        dlon = math.radians(lon2 - lon1)
-        a = (
-            math.sin(dlat / 2) ** 2
-            + math.cos(math.radians(lat1))
-            * math.cos(math.radians(lat2))
-            * math.sin(dlon / 2) ** 2
-        )
-        c = 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a))
-        return round(r * c, 1)
+    def _geocode_osm(cls, address):
+        cache_key = address.strip().casefold()
+        if cache_key in cls._geocode_cache:
+            return cls._geocode_cache[cache_key].copy()
+
+        try:
+            # Public Nominatim usage policy: maximum one request per second.
+            with cls._nominatim_lock:
+                wait = 1.0 - (time.monotonic() - cls._last_nominatim_request)
+                if wait > 0:
+                    time.sleep(wait)
+
+                response = httpx.get(
+                    "https://nominatim.openstreetmap.org/search",
+                    params={"q": address, "format": "jsonv2", "limit": 1},
+                    headers={"User-Agent": "TravelMateAI/1.0 (route geocoding)"},
+                    timeout=20,
+                )
+                cls._last_nominatim_request = time.monotonic()
+
+            response.raise_for_status()
+            results = response.json()
+
+            if not results:
+                raise ValueError(f"Could not locate address: {address}")
+
+            coords = {
+                "latitude": float(results[0]["lat"]),
+                "longitude": float(results[0]["lon"]),
+            }
+            cls._geocode_cache[cache_key] = coords
+            return coords.copy()
+
+        except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
+            logger.warning("OpenStreetMap geocoding failed for %s: %s", address, exc)
+            raise RuntimeError(
+                f"Could not locate '{address}' using available geocoding services."
+            ) from exc
 
     @classmethod
-    def get_route_comparison(cls, origin: str, destination: str) -> RouteComparisonResponse:
-        orig_clean = origin.strip().lower()
-        dest_clean = destination.strip().lower()
+    def geocode(cls, address):
+        key = settings.GOOGLE_MAPS_API_KEY
 
-        c1 = cls.KNOWN_COORDINATES.get(orig_clean, (28.6139, 77.2090))
-        c2 = cls.KNOWN_COORDINATES.get(dest_clean, (26.9124, 75.7873))
-
-        distance = cls.calculate_distance_km(c1[0], c1[1], c2[0], c2[1])
-        if distance < 10:
-            distance = 280.0  # Default intercity baseline if identical test strings
-
-        # 1. Flight calculation (if distance > 250km)
-        flight_duration = max(55, int(distance / 7.5) + 30)  # cruise + takeoff/landing
-        flight_fare = round(max(2500.0, distance * 5.5), 0)
-
-        # 2. Train calculation (e.g. Vande Bharat / Express)
-        train_speed_kmh = 75.0 if distance > 400 else 85.0
-        train_minutes = int((distance / train_speed_kmh) * 60) + 15
-        train_fare = round(max(350.0, distance * 1.6), 0)
-
-        # 3. Intercity Bus calculation (Volvo / Sleeper)
-        bus_speed_kmh = 55.0
-        bus_minutes = int((distance / bus_speed_kmh) * 60) + 40
-        bus_fare = round(max(400.0, distance * 1.8), 0)
-
-        # 4. Taxi / Private Drive calculation
-        drive_speed_kmh = 65.0
-        drive_minutes = int((distance / drive_speed_kmh) * 60) + 20
-        drive_fare = round(distance * 14.0, 0)
-        # Toll calculation: ~Rs 1.8 to 2.2 per km on Indian Expressways/NH
-        toll_est = round(distance * 2.1, 0)
-
-        # 5. Public Transit (Metro / Suburban) for shorter routes
-        transit_fare = round(max(50.0, distance * 1.1), 0)
-        transit_minutes = int(distance * 1.5)
-
-        options: List[TransportOption] = [
-            TransportOption(
-                mode="train",
-                provider="Indian Railways (Vande Bharat / Shatabdi)",
-                route_name=f"{origin.title()} to {destination.title()} Superfast",
-                departure_time="06:00 AM",
-                arrival_time=f"{(6 + train_minutes // 60):02d}:{train_minutes % 60:02d} AM",
-                duration_str=f"{train_minutes // 60}h {train_minutes % 60}m",
-                duration_minutes=train_minutes,
-                fare_estimated=train_fare,
-                fare_currency="INR",
-                distance_km=distance,
-                frequency="Daily - 6 services",
-                toll_estimate=0.0,
-                carbon_kg=round(distance * 0.04, 1),
-                booking_reference_url="https://www.irctc.co.in",
-                highlights=["Air-conditioned comfort", "On-board breakfast included", "Scenic countryside views"]
-            ),
-            TransportOption(
-                mode="flight",
-                provider="Domestic Airlines (IndiGo / Air India)",
-                route_name=f"Direct Flight {origin[:3].upper()}-{destination[:3].upper()}",
-                departure_time="08:45 AM",
-                arrival_time=f"{(8 + flight_duration // 60):02d}:{flight_duration % 60:02d} AM",
-                duration_str=f"{flight_duration // 60}h {flight_duration % 60}m flight + 1.5h airport",
-                duration_minutes=flight_duration + 90,
-                fare_estimated=flight_fare,
-                fare_currency="INR",
-                distance_km=distance,
-                frequency="Daily - 8 flights",
-                toll_estimate=0.0,
-                carbon_kg=round(distance * 0.15, 1),
-                booking_reference_url="https://www.makemytrip.com/flights",
-                highlights=["Fastest door-to-door option", "Complimentary carry-on 7kg", "Flexible web check-in"]
-            ),
-            TransportOption(
-                mode="bus",
-                provider="Interstate Bus Service (IntrCity SmartBus / State RTC)",
-                route_name=f"AC Multi-Axle Sleeper/Seater",
-                departure_time="10:30 PM",
-                arrival_time=f"{( (22 + bus_minutes // 60) % 24 ):02d}:{bus_minutes % 60:02d} AM",
-                duration_str=f"{bus_minutes // 60}h {bus_minutes % 60}m",
-                duration_minutes=bus_minutes,
-                fare_estimated=bus_fare,
-                fare_currency="INR",
-                distance_km=distance,
-                frequency="Hourly departures",
-                toll_estimate=0.0,
-                carbon_kg=round(distance * 0.05, 1),
-                booking_reference_url="https://www.redbus.in",
-                highlights=["Overnight sleeper saves hotel night", "Central boarding points", "Reclining berth"]
-            ),
-            TransportOption(
-                mode="taxi",
-                provider="Outstation Cab / Self Drive (MakeMyTrip / Savaari / Uber)",
-                route_name=f"Doorstep Sedan/SUV via National Expressway",
-                departure_time="Flexible",
-                arrival_time=f"Flexible (~{drive_minutes // 60} hrs)",
-                duration_str=f"{drive_minutes // 60}h {drive_minutes % 60}m",
-                duration_minutes=drive_minutes,
-                fare_estimated=drive_fare,
-                fare_currency="INR",
-                distance_km=distance,
-                frequency="On demand 24x7",
-                toll_estimate=toll_est,
-                carbon_kg=round(distance * 0.12, 1),
-                booking_reference_url="https://www.savaari.com",
-                highlights=["Door-to-door convenience", "Stop anywhere for scenic dhabas", "Fastag enabled"]
-            )
-        ]
-
-        # Multi-modal route
-        multi_modal = [
-            MultiModalRoute(
-                title="Smart Hybrid (Metro + Vande Bharat Express + Auto-Rickshaw)",
-                total_duration_minutes=train_minutes + 45,
-                total_fare=train_fare + 120.0,
-                legs=[
-                    MultiModalLeg(
-                        step_number=1,
-                        mode="metro",
-                        from_point="City Metro Station",
-                        to_point="Central Railway Junction",
-                        duration_minutes=25,
-                        fare=40.0,
-                        instructions="Board Blue/Yellow Line Metro to Railway Junction, exit platform 1."
-                    ),
-                    MultiModalLeg(
-                        step_number=2,
-                        mode="train",
-                        from_point=f"{origin.title()} Central",
-                        to_point=f"{destination.title()} Junction",
-                        duration_minutes=train_minutes,
-                        fare=train_fare,
-                        instructions="Board reserved Vande Bharat Executive/Chair car."
-                    ),
-                    MultiModalLeg(
-                        step_number=3,
-                        mode="taxi",
-                        from_point=f"{destination.title()} Station Exit",
-                        to_point="Destination Hotel / City Center",
-                        duration_minutes=20,
-                        fare=80.0,
-                        instructions="Take prepaid auto-rickshaw or app cab from designated stand."
+        if key:
+            try:
+                response = httpx.get(
+                    cls.GEOCODE_URL,
+                    params={"address": address, "key": key},
+                    timeout=15,
+                )
+                if response.status_code == 200:
+                    data = response.json()
+                    if data.get("status") == "OK" and data.get("results"):
+                        location = data["results"][0]["geometry"]["location"]
+                        return {
+                            "latitude": float(location["lat"]),
+                            "longitude": float(location["lng"]),
+                        }
+                    logger.warning(
+                        "Google Geocoding status %s; falling back to OSM.",
+                        data.get("status"),
                     )
-                ],
-                recommended_reason="Best value for money: avoids highway traffic delays while keeping total fare low."
-            )
-        ]
+                else:
+                    logger.warning(
+                        "Google Geocoding HTTP %s; falling back to OSM.",
+                        response.status_code,
+                    )
+            except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
+                logger.warning("Google Geocoding failed; using OSM: %s", exc)
 
-        return RouteComparisonResponse(
-            origin=origin.title(),
-            destination=destination.title(),
-            origin_coords={"latitude": c1[0], "longitude": c1[1]},
-            destination_coords={"latitude": c2[0], "longitude": c2[1]},
-            distance_km=distance,
-            options=options,
-            multi_modal_routes=multi_modal,
-            fastest_option="Flight (indisputable for >400km)",
-            cheapest_option="Train / Sleeper Bus",
-            recommended_option="Vande Bharat Train for 200-500km routes, or Direct Flight for >500km.",
-            toll_total_estimate=toll_est,
-            ai_route_advice=f"Between {origin.title()} and {destination.title()} ({distance} km), taking the train or early express bus offers maximum reliability with zero highway bottlenecks."
+        return cls._geocode_osm(address)
+
+    @classmethod
+    def _osrm_route(cls, origin, destination, origin_coords, destination_coords):
+        coordinates = (
+            f"{origin_coords['longitude']},{origin_coords['latitude']};"
+            f"{destination_coords['longitude']},{destination_coords['latitude']}"
+        )
+
+        try:
+            response = httpx.get(
+                f"https://router.project-osrm.org/route/v1/driving/{coordinates}",
+                params={
+                    "overview": "false",
+                    "alternatives": "true",
+                    "steps": "false",
+                },
+                headers={"User-Agent": "TravelMateAI/1.0"},
+                timeout=30,
+            )
+            response.raise_for_status()
+            data = response.json()
+
+            if data.get("code") != "Ok" or not data.get("routes"):
+                raise RuntimeError("OSRM returned no road routes.")
+
+            options = []
+            for index, route in enumerate(data["routes"]):
+                distance = route.get("distance")
+                duration = route.get("duration")
+
+                if not isinstance(distance, (int, float)) or not isinstance(duration, (int, float)):
+                    continue
+
+                minutes = round(duration / 60)
+                options.append(TransportOption(
+                    mode="taxi",
+                    provider="OSRM / OpenStreetMap",
+                    route_name=f"Driving Route {index + 1}",
+                    duration_str=f"{minutes} min",
+                    duration_minutes=minutes,
+                    distance_km=round(distance / 1000, 2),
+                    fare_estimated=None,
+                    fare_currency=None,
+                    highlights=[
+                        "Road distance from OpenStreetMap road network",
+                        "Estimated duration without live traffic",
+                    ],
+                ))
+
+            if not options:
+                raise RuntimeError("OSRM returned no usable route information.")
+
+            options.sort(
+                key=lambda item: item.duration_minutes
+                if item.duration_minutes is not None else float("inf")
+            )
+            best = options[0]
+
+            return RouteComparisonResponse(
+                origin=origin,
+                destination=destination,
+                origin_coords=origin_coords,
+                destination_coords=destination_coords,
+                distance_km=best.distance_km,
+                options=options,
+                multi_modal_routes=[],
+                fastest_option=best.route_name,
+                cheapest_option=None,
+                recommended_option=best.route_name,
+                toll_total_estimate=None,
+                ai_route_advice=(
+                    "Driving routes use OSRM and OpenStreetMap road data. "
+                    "Durations are estimates without live traffic. "
+                    "Transport schedules, fares and toll prices are not available."
+                ),
+                provider="openstreetmap_osrm",
+                data_verified=True,
+            )
+
+        except (httpx.HTTPError, ValueError, KeyError, TypeError, RuntimeError) as exc:
+            logger.warning("OSRM route calculation failed: %s", exc)
+            raise RuntimeError(
+                "Free OpenStreetMap routing is currently unavailable for this journey."
+            ) from exc
+
+    @classmethod
+    def get_route_comparison(cls, origin, destination):
+        origin = origin.strip()
+        destination = destination.strip()
+
+        if not origin or not destination:
+            raise ValueError("Origin and destination are required.")
+
+        if origin.casefold() == destination.casefold():
+            raise ValueError("Origin and destination must be different.")
+
+        origin_coords = cls.geocode(origin)
+        destination_coords = cls.geocode(destination)
+
+        key = settings.GOOGLE_MAPS_API_KEY
+
+        if key:
+            payload = {
+                "origin": {"location": {"latLng": {
+                    "latitude": origin_coords["latitude"],
+                    "longitude": origin_coords["longitude"],
+                }}},
+                "destination": {"location": {"latLng": {
+                    "latitude": destination_coords["latitude"],
+                    "longitude": destination_coords["longitude"],
+                }}},
+                "travelMode": "DRIVE",
+                "routingPreference": "TRAFFIC_UNAWARE",
+                "computeAlternativeRoutes": True,
+                "languageCode": "en-IN",
+                "units": "METRIC",
+            }
+
+            headers = {
+                "Content-Type": "application/json",
+                "X-Goog-Api-Key": key,
+                "X-Goog-FieldMask": (
+                    "routes.distanceMeters,routes.duration,"
+                    "routes.description,routes.polyline.encodedPolyline"
+                ),
+            }
+
+            try:
+                response = httpx.post(
+                    cls.ROUTES_URL,
+                    json=payload,
+                    headers=headers,
+                    timeout=25,
+                )
+                response.raise_for_status()
+                data = response.json()
+
+                routes = data.get("routes", [])
+                if routes:
+                    options = []
+
+                    for index, route in enumerate(routes):
+                        distance_m = route.get("distanceMeters")
+                        duration = route.get("duration", "0s")
+
+                        try:
+                            seconds = int(str(duration).removesuffix("s"))
+                        except (TypeError, ValueError):
+                            seconds = None
+
+                        distance_km = (
+                            round(distance_m / 1000, 2)
+                            if isinstance(distance_m, (int, float)) else None
+                        )
+                        minutes = round(seconds / 60) if seconds is not None else None
+
+                        options.append(TransportOption(
+                            mode="taxi",
+                            provider="Google Routes API",
+                            route_name=route.get("description") or f"Route {index + 1}",
+                            duration_str=f"{minutes} min" if minutes is not None else None,
+                            duration_minutes=minutes,
+                            distance_km=distance_km,
+                            fare_estimated=None,
+                            fare_currency=None,
+                            highlights=[
+                                "Road route from Google Routes API",
+                                "Traffic-unaware duration",
+                            ],
+                        ))
+
+                    options.sort(
+                        key=lambda item: item.duration_minutes
+                        if item.duration_minutes is not None else float("inf")
+                    )
+                    best = options[0]
+
+                    return RouteComparisonResponse(
+                        origin=origin,
+                        destination=destination,
+                        origin_coords=origin_coords,
+                        destination_coords=destination_coords,
+                        distance_km=best.distance_km,
+                        options=options,
+                        multi_modal_routes=[],
+                        fastest_option=best.route_name,
+                        cheapest_option=None,
+                        recommended_option=best.route_name,
+                        toll_total_estimate=None,
+                        ai_route_advice=(
+                            "Road routes are provided by Google Routes API. "
+                            "Durations are traffic-unaware estimates. "
+                            "Fares and toll costs are unavailable."
+                        ),
+                        provider="google_routes_api",
+                        data_verified=True,
+                    )
+
+                logger.warning("Google Routes returned no routes; trying OSRM.")
+
+            except (httpx.HTTPError, ValueError, RuntimeError) as exc:
+                logger.warning("Google Routes unavailable; trying OSRM: %s", exc)
+
+        return cls._osrm_route(
+            origin, destination, origin_coords, destination_coords
         )
